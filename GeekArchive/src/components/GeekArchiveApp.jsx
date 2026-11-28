@@ -38,15 +38,7 @@ import {
 } from "lucide-react";
 import InteractiveAuthBackdrop from "./InteractiveAuthBackdrop";
 import ProjectLinks, { VideoPlayer } from "./ProjectLinks";
-import {
-  Billboard,
-  ProjectDetail,
-  ProjectRow,
-  ProjectTile,
-  rowsFor,
-  usePreviewSetting,
-  useVideoSources,
-} from "./ProjectTheatre";
+import { ProjectDetail } from "./ProjectTheatre";
 import Modal from "./Modal";
 import StudentProfile from "./StudentProfile";
 import AiAnalysisPanel from "./AiAnalysisPanel";
@@ -193,32 +185,6 @@ const DEMO_ADMIN_EMAIL = "admin@geekarchive.demo";
 
 // Demo mode has no real accounts, so a user is identified by their name.
 const demoUserId = (name) => `demo:${String(name || "").trim().toLowerCase()}`;
-
-// ["React", "react", "Flutter", ""] -> [{ key: "flutter", label: "Flutter", count: 1 },
-//                                     { key: "react", label: "React", count: 2 }]
-const countOptions = (values) => {
-  const byKey = new Map();
-  values.forEach((value) => {
-    const spelling = String(value || "").trim();
-    if (!spelling) return;
-    const key = spelling.toLowerCase();
-    const entry = byKey.get(key) || { key, count: 0, spellings: new Map() };
-    entry.count += 1;
-    entry.spellings.set(spelling, (entry.spellings.get(spelling) || 0) + 1);
-    byKey.set(key, entry);
-  });
-  // Show the most common spelling; on a tie prefer one that starts with a capital.
-  const startsUpper = (s) => (s[0] !== s[0].toLowerCase() ? 1 : 0);
-  return [...byKey.values()]
-    .map(({ key, count, spellings }) => ({
-      key,
-      count,
-      label: [...spellings.entries()].sort(
-        ([a, na], [b, nb]) => nb - na || startsUpper(b) - startsUpper(a)
-      )[0][0],
-    }))
-    .sort((a, b) => a.label.localeCompare(b.label));
-};
 
 // "Thandi Mokoena" -> "TM"
 const initialsOf = (name) =>
@@ -522,9 +488,6 @@ export default function GeekArchiveApp() {
   const [pods, setPods] = useState([]);
   const [podRequest, setPodRequest] = useState({ status: "idle", message: "" });
   const [archiveQuery, setArchiveQuery] = useState("");
-  const [discoverQuery, setDiscoverQuery] = useState("");
-  const [discoverSkill, setDiscoverSkill] = useState(""); // lower-case skill, "" = all
-  const [discoverCategory, setDiscoverCategory] = useState(""); // category id, "" = all
   const [talentProfiles, setTalentProfiles] = useState([]);
   const [newTalent, setNewTalent] = useState({
     name: "Naledi Khumalo",
@@ -611,8 +574,7 @@ export default function GeekArchiveApp() {
         { id: "verifications", label: "Verifications" },
         { id: "accounts", label: "Accounts" },
         { id: "team", label: "Team" },
-        { id: "discover", label: "Discover projects" },
-        { id: "archive", label: "Browse projects" },
+        { id: "archive", label: "Discover projects" },
       ]
     : isYouth
     ? [
@@ -624,9 +586,8 @@ export default function GeekArchiveApp() {
       ]
     : [
         { id: "match", label: "Describe a need" },
-        { id: "discover", label: "Discover projects" },
-        { id: "archive", label: "Browse projects" },
-        { id: "pods", label: "Pod workspace" },
+        { id: "archive", label: "Discover projects" },
+        { id: "pods", label: "View my offers" },
       ];
 
   const [problemBrief, setProblemBrief] = useState(
@@ -675,6 +636,14 @@ export default function GeekArchiveApp() {
 
   // Pods this organisation requested / this student is assigned to.
   const orgPods = pods.filter((pod) => pod.orgId && pod.orgId === user?.id);
+  // An offer is past once it's signed off, or every student it went to declined.
+  const isPastOffer = (pod) => {
+    const invited = pod.members.filter((m) => m.userId);
+    return pod.signedOff || (invited.length > 0 && invited.every((m) => m.status === "declined"));
+  };
+  const orgCurrentOffers = orgPods.filter((pod) => !isPastOffer(pod));
+  const orgPastOffers = orgPods.filter(isPastOffer);
+  const [offersView, setOffersView] = useState("current");
   const myRoleIn = (pod) => pod.members.find((m) => m.userId && m.userId === user?.id);
   // Pods the student is invited to or accepted (a declined invitation disappears).
   const myPods = pods.filter((pod) => myRoleIn(pod) && myRoleIn(pod).status !== "declined");
@@ -1992,6 +1961,7 @@ export default function GeekArchiveApp() {
     });
     setPodOffer("");
     setPodMessage("");
+    setOffersView("current");
     setActiveTab("pods");
   };
 
@@ -2600,36 +2570,16 @@ export default function GeekArchiveApp() {
       hasDemoVideo(proto) &&
       canSeeStudentWork(proto.ownerId)
   );
-  // Filter options come from what students actually posted. Matching ignores case,
-  // so "react" and "React" count as the same skill.
-  const skillOptions = countOptions(youthPostedProjects.flatMap((proto) => proto.stack));
   const categoryCounts = youthPostedProjects.reduce((counts, p) => {
     const id = p.category || "other";
     counts[id] = (counts[id] || 0) + 1;
     return counts;
   }, {});
   const categoryOptions = CATEGORIES.filter((c) => categoryCounts[c.id]);
-  // A filter whose last project was deleted quietly falls back to "All".
-  const activeSkill = skillOptions.some((o) => o.key === discoverSkill) ? discoverSkill : "";
-  const activeCategory = categoryCounts[discoverCategory] ? discoverCategory : "";
-  const hasDiscoverFilters = Boolean(activeSkill || activeCategory || discoverQuery.trim());
-  const discoveredProjects = youthPostedProjects.filter(
-    (proto) =>
-      (!activeSkill || proto.stack.some((tech) => tech.toLowerCase() === activeSkill)) &&
-      (!activeCategory || (proto.category || "other") === activeCategory) &&
-      Boolean(matchProject(proto, discoverQuery))
-  );
-  // Streaming-style Discover: playable sources for every tile, and the viewer's preview setting.
-  const sourceFor = useVideoSources(youthPostedProjects);
-  const [previewsOn, setPreviewsOn] = usePreviewSetting();
-  const discoverRows = rowsFor(youthPostedProjects);
-  const featuredProject = discoverRows[0]?.projects[0] || null;
   const ownerLineFor = (proto) =>
     proto.ownerRole === "Youth Pod Talent" && proto.ownerName
       ? `By ${proto.ownerName}${talentRoleFor(proto.ownerId) ? ` · ${talentRoleFor(proto.ownerId)}` : ""}`
       : "";
-  const tileMetaFor = (proto) =>
-    [proto.ownerName, CATEGORY_BY_ID[proto.category]?.label || proto.domain].filter(Boolean).join(" · ");
 
   // Requests this student has received, newest first; "new" ones count as unread.
   const myContactRequests = contactRequests.filter(
@@ -2637,11 +2587,6 @@ export default function GeekArchiveApp() {
   );
   const unreadRequestCount = myContactRequests.filter((request) => request.status === "new").length;
 
-  const clearDiscoverFilters = () => {
-    setDiscoverQuery("");
-    setDiscoverSkill("");
-    setDiscoverCategory("");
-  };
   const talentRoleFor = (ownerId) =>
     talentProfiles.find((profile) => profile.userId === ownerId)
       ?.role;
@@ -3448,7 +3393,7 @@ export default function GeekArchiveApp() {
                   : [
                       ["Verified projects", youthPostedProjects.length],
                       ["Categories", categoryOptions.length],
-                      ["Your pods", orgPods.length],
+                      ["Current offers", orgCurrentOffers.length],
                     ]
                 ).map(([label, value]) => (
                   <div key={label} className="rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs text-[#E7EEE2]">
@@ -3476,7 +3421,7 @@ export default function GeekArchiveApp() {
                 ) : (
                   <Layers className="h-4 w-4 text-[#5E7A5E]" />
                 )}
-                <span>{isAdmin ? "Review requests" : isYouth ? "My offers" : "Browse projects"}</span>
+                <span>{isAdmin ? "Review requests" : isYouth ? "My offers" : "Discover projects"}</span>
               </button>
             </div>
           </div>
@@ -3667,14 +3612,14 @@ export default function GeekArchiveApp() {
                 <div className="rounded-xl border border-dashed border-[#C8D4C7] bg-[#FAF8F5] p-4">
                   <p className="text-sm font-bold text-[#2C1A10]">No close project match yet</p>
                   <p className="mt-1 text-xs text-[#6E5A4F]">
-                    No project description, sector, or technology matched this brief. Browse the archive to explore all solutions.
+                    No project description, sector, or technology matched this brief. Open Discover projects to see every solution.
                   </p>
                   <button
                     type="button"
                     onClick={() => setActiveTab("archive")}
                     className="mt-3 text-xs font-semibold text-[#3F5D3F] hover:underline"
                   >
-                    Browse projects
+                    Discover projects
                   </button>
                 </div>
               )}
@@ -3778,195 +3723,6 @@ export default function GeekArchiveApp() {
                 </div>
               )}
             </div>
-          </div>
-        )}
-
-        {activeTab === "discover" && !isYouth && verificationKnown && !isVerified && (
-          <VerifyGate
-            title="Verify your organisation to discover student projects"
-            text="To protect students, only verified SMMEs, NGOs and sponsors can see their projects and profiles, contact them, or run AI analyses."
-            status={myVerification?.status}
-            onVerify={() => setShowVerify(true)}
-          />
-        )}
-
-        {activeTab === "discover" && !isYouth && isVerified && (
-          <section aria-label="Discover projects" className="overflow-hidden rounded-2xl bg-[#0C1410] text-white shadow-[0_30px_80px_rgba(9,25,17,0.35)] sm:rounded-3xl">
-            <div className="space-y-4 border-b border-white/10 px-5 py-5 sm:px-8">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-xl font-black tracking-tight">Discover</h2>
-                  <p className="mt-0.5 text-xs text-white/60">
-                    Projects by students &amp; developers. Rest on a project to preview it; click to watch.
-                  </p>
-                </div>
-                <div className="flex items-center gap-3">
-                  <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-white/80">
-                    {youthPostedProjects.length} posted
-                  </span>
-                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-white/80">
-                    <input
-                      type="checkbox"
-                      role="switch"
-                      checked={previewsOn}
-                      onChange={(e) => setPreviewsOn(e.target.checked)}
-                      className="peer sr-only"
-                    />
-                    <span
-                      aria-hidden="true"
-                      className="relative h-5 w-9 rounded-full bg-white/20 transition peer-checked:bg-[#8DB46A] peer-focus-visible:ring-2 peer-focus-visible:ring-[#C8DD9F] after:absolute after:left-0.5 after:top-0.5 after:h-4 after:w-4 after:rounded-full after:bg-white after:transition-transform after:duration-200 peer-checked:after:translate-x-4"
-                    />
-                    Autoplay previews
-                  </label>
-                </div>
-              </div>
-
-              {youthPostedProjects.length > 0 && (
-                <>
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto] sm:items-end">
-                    <div>
-                      <span className="mb-1 block text-xs font-semibold text-white/70">Search</span>
-                      <SearchSuggest
-                        value={discoverQuery}
-                        onChange={setDiscoverQuery}
-                        projects={youthPostedProjects}
-                        onPick={(project) => setOpenProjectId(project.id)}
-                        placeholder="Start typing: a project, category, skill or person"
-                      />
-                    </div>
-                    <label className="block">
-                      <span className="mb-1 block text-xs font-semibold text-white/70">Skill</span>
-                      <select
-                        value={activeSkill}
-                        onChange={(e) => setDiscoverSkill(e.target.value)}
-                        disabled={!skillOptions.length}
-                        className="w-full rounded-xl border border-white/15 bg-white/10 px-3 py-2.5 text-sm text-white disabled:opacity-60"
-                      >
-                        <option value="" className="text-black">All skills</option>
-                        {skillOptions.map((option) => (
-                          <option key={option.key} value={option.key} className="text-black">
-                            {option.label} ({option.count})
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <button
-                      type="button"
-                      onClick={clearDiscoverFilters}
-                      disabled={!hasDiscoverFilters}
-                      className="rounded-xl border border-white/20 bg-transparent px-4 py-2.5 text-sm font-semibold text-white hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      Clear filters
-                    </button>
-                  </div>
-                  {categoryOptions.length > 0 && (
-                    <div role="group" aria-label="Categories" className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0 [&::-webkit-scrollbar]:hidden">
-                      <button
-                        type="button"
-                        aria-pressed={!activeCategory}
-                        onClick={() => setDiscoverCategory("")}
-                        className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
-                          !activeCategory ? "bg-white text-[#0C1410]" : "bg-white/10 text-white/80 hover:bg-white/20"
-                        }`}
-                      >
-                        All ({youthPostedProjects.length})
-                      </button>
-                      {categoryOptions.map((c) => (
-                        <button
-                          key={c.id}
-                          type="button"
-                          aria-pressed={activeCategory === c.id}
-                          onClick={() => setDiscoverCategory(activeCategory === c.id ? "" : c.id)}
-                          className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
-                            activeCategory === c.id ? "bg-white text-[#0C1410]" : "bg-white/10 text-white/80 hover:bg-white/20"
-                          }`}
-                        >
-                          <span aria-hidden="true">{c.emoji}</span> {c.label} ({categoryCounts[c.id]})
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  {hasDiscoverFilters && (
-                    <p className="text-xs text-white/60" aria-live="polite">
-                      Showing {discoveredProjects.length} of {youthPostedProjects.length} projects
-                    </p>
-                  )}
-                </>
-              )}
-            </div>
-
-            {youthPostedProjects.length === 0 ? (
-              <div className="px-6 py-16 text-center">
-                <p className="text-lg font-bold">No student projects posted yet</p>
-                <p className="mt-1 text-sm text-white/60">When students and developers post their work, it will appear here.</p>
-              </div>
-            ) : hasDiscoverFilters ? (
-              discoveredProjects.length === 0 ? (
-                <div className="px-6 py-16 text-center">
-                  <p className="text-lg font-bold">No projects match your filters</p>
-                  <p className="mt-1 text-sm text-white/60">Try a different category, skill or search.</p>
-                  <button
-                    type="button"
-                    onClick={clearDiscoverFilters}
-                    className="mt-4 rounded-lg bg-white px-4 py-2 text-sm font-bold text-[#0C1410] hover:bg-white/85"
-                  >
-                    Clear filters
-                  </button>
-                </div>
-              ) : (
-                <div role="list" aria-label="Matching projects" className="grid grid-cols-1 gap-x-3 gap-y-5 px-5 py-6 sm:grid-cols-2 sm:px-8 lg:grid-cols-3 xl:grid-cols-4">
-                  {discoveredProjects.map((proto) => (
-                    <ProjectTile
-                      key={proto.id}
-                      wide
-                      project={proto}
-                      source={sourceFor(proto)}
-                      previews={previewsOn}
-                      meta={tileMetaFor(proto)}
-                      onOpen={() => setOpenProjectId(proto.id)}
-                    />
-                  ))}
-                </div>
-              )
-            ) : (
-              <>
-                {featuredProject && (
-                  <Billboard
-                    key={featuredProject.id}
-                    project={featuredProject}
-                    source={sourceFor(featuredProject)}
-                    previews={previewsOn}
-                    paused={Boolean(openProject || viewProfileUserId)}
-                    ownerLine={ownerLineFor(featuredProject)}
-                    onOpen={() => setOpenProjectId(featuredProject.id)}
-                  />
-                )}
-                <div className="relative z-10 -mt-6 space-y-2 pb-8">
-                  {discoverRows.map((row) => (
-                    <ProjectRow
-                      key={row.title}
-                      title={row.title}
-                      projects={row.projects}
-                      sourceFor={sourceFor}
-                      previews={previewsOn && !openProject}
-                      metaFor={tileMetaFor}
-                      onOpen={(id) => setOpenProjectId(id)}
-                    />
-                  ))}
-                </div>
-              </>
-            )}
-          </section>
-        )}
-
-        {activeTab === "discover" && !isYouth && isVerified && youthPostedProjects.length > 0 && (
-          <div className="mt-6">
-            <AiRecommendPanel
-              projects={youthPostedProjects}
-              orgType={orgType}
-              defaultNeed={problemBrief}
-              onOpenProject={(id) => setOpenProjectId(id)}
-            />
           </div>
         )}
 
@@ -4314,7 +4070,7 @@ export default function GeekArchiveApp() {
               <div className="rounded-2xl border border-[#E6DFD5] bg-white p-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h2 className="text-lg font-bold text-[#2C1A10]">Browse existing projects</h2>
+                    <h2 className="text-lg font-bold text-[#2C1A10]">Discover projects</h2>
                     <p className="mt-1 text-xs text-[#6E5A4F]">
                       Search names, descriptions, stacks, and sectors.
                     </p>
@@ -4405,6 +4161,14 @@ export default function GeekArchiveApp() {
                   <p className="font-semibold text-[#2C1A10]">No projects found</p>
                   <p className="mt-1 text-sm text-[#6E5A4F]">Try a different project name, technology or sector.</p>
                 </div>
+              )}
+              {isVerified && youthPostedProjects.length > 0 && (
+                <AiRecommendPanel
+                  projects={youthPostedProjects}
+                  orgType={orgType}
+                  defaultNeed={problemBrief}
+                  onOpenProject={(id) => setOpenProjectId(id)}
+                />
               )}
             </div>
         )}
@@ -4753,32 +4517,71 @@ export default function GeekArchiveApp() {
           </section>
         )}
 
-        {activeTab === "pods" && !isYouth && (
-          <section className="space-y-4">
+        {activeTab === "pods" && !isYouth && (() => {
+          const shownOffers = offersView === "past" ? orgPastOffers : orgCurrentOffers;
+          return (
+          <section className="space-y-4" aria-labelledby="my-offers-heading">
             {podRequest.status === "done" && (
               <p role="status" className="rounded-xl border border-[#B9DBA9] bg-[#EEF7E8] px-4 py-2.5 text-sm text-[#2F5A2F]">{podRequest.message}</p>
             )}
             {podRequest.status === "error" && (
               <p role="alert" className="rounded-xl border border-[#E7C3BC] bg-[#FBEDEA] px-4 py-2.5 text-sm text-[#8A2C1E]">{podRequest.message}</p>
             )}
-            {orgPods.length === 0 ? (
+            <div className="flex flex-wrap items-end justify-between gap-3 rounded-2xl border border-[#E6DFD5] bg-white p-5">
+              <div>
+                <h2 id="my-offers-heading" className="text-lg font-bold text-[#2C1A10]">My offers</h2>
+                <p className="mt-1 text-xs text-[#6E5A4F]">
+                  Offers you&apos;ve sent to students. Past offers are signed off or were declined.
+                </p>
+              </div>
+              <div role="tablist" aria-label="Which offers to show" className="inline-flex rounded-xl bg-[#F3EFE9] p-1">
+                {[
+                  ["current", "Current offers", orgCurrentOffers.length],
+                  ["past", "Past offers", orgPastOffers.length],
+                ].map(([id, label, count]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="tab"
+                    aria-selected={offersView === id}
+                    onClick={() => setOffersView(id)}
+                    className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                      offersView === id ? "bg-white text-[#2C1A10] shadow-sm" : "text-[#6E5A4F] hover:text-[#2C1A10]"
+                    }`}
+                  >
+                    {label} ({count})
+                  </button>
+                ))}
+              </div>
+            </div>
+            {shownOffers.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-[#C8D4C7] bg-white/70 p-8 text-center">
                 <Users className="mx-auto h-6 w-6 text-[#8FA58F]" />
-                <p className="mt-2 font-semibold text-[#2C1A10]">No pods yet</p>
-                <p className="mt-1 text-sm text-[#6E5A4F]">Describe a need, pick a project and request a pod of verified students.</p>
-                <button type="button" onClick={() => setActiveTab("match")} className="mt-3 text-xs font-semibold text-[#3F5D3F] hover:underline">
-                  Describe a need
-                </button>
+                <p className="mt-2 font-semibold text-[#2C1A10]">
+                  {offersView === "past" ? "No past offers yet" : "No current offers"}
+                </p>
+                <p className="mt-1 text-sm text-[#6E5A4F]">
+                  {offersView === "past"
+                    ? "Offers move here once you sign them off or the students decline."
+                    : "Describe a need, pick a project and send verified students an offer."}
+                </p>
+                {offersView === "current" && (
+                  <button type="button" onClick={() => setActiveTab("match")} className="mt-3 text-xs font-semibold text-[#3F5D3F] hover:underline">
+                    Describe a need
+                  </button>
+                )}
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-                {orgPods.map((pod) => (
-                  <article key={pod.id} aria-label={`Pod: ${pod.projectTitle}`} className="flex flex-col justify-between rounded-2xl border border-[#E6DFD5] bg-white p-6">
+                {shownOffers.map((pod) => (
+                  <article key={pod.id} aria-label={`Offer: ${pod.projectTitle}`} className="flex flex-col justify-between rounded-2xl border border-[#E6DFD5] bg-white p-6">
                     <div>
                       <div className="flex items-center justify-between gap-2">
                         <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#5E7A5E]">
                           <Users className="h-4 w-4" />
-                          <span>{podStageFor(pod)}</span>
+                          <span>
+                            {!pod.signedOff && isPastOffer(pod) ? "Declined by the students" : podStageFor(pod)}
+                          </span>
                         </span>
                         <span className="text-xs font-bold text-[#3B2314]">{pod.progress}%</span>
                       </div>
@@ -4841,7 +4644,8 @@ export default function GeekArchiveApp() {
               </div>
             )}
           </section>
-        )}
+          );
+        })()}
 
       </main>
 
