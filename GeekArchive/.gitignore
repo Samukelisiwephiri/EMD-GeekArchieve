@@ -10,3 +10,4 @@ pnpm-debug.log*
 .next-prod/
 .vercel
 .env*.local
+supabase/.temp/
