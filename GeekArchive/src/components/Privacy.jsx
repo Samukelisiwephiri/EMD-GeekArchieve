@@ -74,7 +74,7 @@ export function ConsentGate({ open, userName, onAgree, onSignOut }) {
     }
   };
   return (
-    <Modal open={open} onClose={onSignOut} title="Before you continue" subtitle={`Welcome, ${userName}`} size="md">
+    <Modal open={open} onClose={onSignOut} dismissible={false} title="Before you continue" subtitle={`Welcome, ${userName}`} size="md">
       <p className="text-sm leading-relaxed text-[#3B2314]">
         Geek Archive handles personal information under South Africa&apos;s POPIA. Please read how we use it and agree
         before continuing.

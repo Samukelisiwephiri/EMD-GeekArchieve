@@ -94,7 +94,7 @@ export function AccountDetailsGate({ open, group, initialName, onSave, onSignOut
   };
 
   return (
-    <Modal open={open} onClose={onSignOut} title="Complete your details" subtitle="Required before you continue" size="md">
+    <Modal open={open} onClose={onSignOut} dismissible={false} title="Complete your details" subtitle="Required before you continue" size="md">
       <form onSubmit={submit} noValidate>
         <p className="mb-4 text-sm leading-relaxed text-[#3B2314]">
           Every Geek Archive account is registered with these details. They help us verify you and keep the
