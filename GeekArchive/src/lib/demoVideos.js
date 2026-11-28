@@ -68,7 +68,7 @@ export const hasDemoVideo = (project) => Boolean(project?.demoVideoPath || toVid
  */
 export async function resolveDemoVideo(project, { autoplay = false } = {}) {
   if (project?.demoVideoPath) {
-    if (project.demoVideoPath.startsWith("blob:") || !supabase) {
+    if (project.demoVideoPath.startsWith("blob:") || project.demoVideoPath.startsWith("/") || !supabase) {
       return { kind: "file", src: project.demoVideoPath, provider: "Uploaded video" };
     }
     const { data, error } = await supabase.storage
@@ -89,7 +89,7 @@ export async function signDemoVideos(paths) {
   const out = {};
   const remote = [];
   for (const path of unique) {
-    if (path.startsWith("blob:") || !supabase) out[path] = path;
+    if (path.startsWith("blob:") || path.startsWith("/") || !supabase) out[path] = path;
     else remote.push(path);
   }
   if (remote.length) {

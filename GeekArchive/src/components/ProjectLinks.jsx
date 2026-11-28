@@ -85,6 +85,20 @@ export function VideoPreview({ project, onOpen }) {
       aria-label={`Play demo of ${project.title}`}
       className="group relative mb-4 block aspect-video w-full overflow-hidden rounded-xl bg-gradient-to-br from-[#163126] via-[#1F4434] to-[#3B5E48] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#C8DD9F]"
     >
+      {project.demoVideoPath?.startsWith("/") && (
+        // eslint-disable-next-line jsx-a11y/media-has-caption
+        <video
+          src={project.demoVideoPath}
+          muted
+          loop
+          autoPlay
+          playsInline
+          preload="metadata"
+          aria-hidden="true"
+          tabIndex={-1}
+          className="absolute inset-0 h-full w-full object-cover opacity-90 transition duration-300 group-hover:scale-[1.03] group-hover:opacity-100"
+        />
+      )}
       {thumb && (
         // eslint-disable-next-line @next/next/no-img-element
         <img

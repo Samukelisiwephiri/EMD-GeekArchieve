@@ -37,7 +37,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import InteractiveAuthBackdrop from "./InteractiveAuthBackdrop";
-import ProjectLinks, { VideoPlayer } from "./ProjectLinks";
+import ProjectLinks, { VideoPlayer, VideoPreview } from "./ProjectLinks";
 import { ProjectDetail } from "./ProjectTheatre";
 import Modal from "./Modal";
 import StudentProfile from "./StudentProfile";
@@ -230,6 +230,7 @@ const INITIAL_PROTOTYPES = [
       "RekaLoka is an inclusive, vendor-first digital marketplace that connects local vendors, informal traders, home growers and customers through one platform for buying and selling products and services. Its main purpose is to empower entrepreneurs with disabilities, particularly visually impaired business owners, by giving them accessible tools to manage and grow their businesses independently.",
     repo: "",
     stack: [],
+    demoVideoPath: "/reka-local-preview.mp4",
     completion: null,
     missing: [],
     estimatedValue: null,
@@ -243,6 +244,7 @@ const INITIAL_PROTOTYPES = [
       "Hlokomela AI is an AI-powered civic infrastructure platform that connects communities, municipalities and IoT devices in one system. Community members can report infrastructure problems through a digital platform, while AI assists with analysing and categorising reports, including images, to help identify potential issues and prioritise them. Its IoT component uses physical sensors connected to an ESP32 to monitor infrastructure conditions and send real-time readings to a dashboard. Municipalities can view community reports and sensor data through a dedicated dashboard, allowing them to identify issues, monitor infrastructure and respond more efficiently. The platform creates a continuous feedback loop: communities report problems, AI helps interpret the information, IoT devices provide real-time data, and municipalities use the combined information to make informed decisions and take action. It can expand to additional municipalities and infrastructure use cases as the business grows.",
     repo: "",
     stack: ["AI", "IoT", "ESP32"],
+    demoVideoPath: "/hlokomela-ai-preview.mp4",
     completion: null,
     missing: [],
     estimatedValue: null,
@@ -256,6 +258,7 @@ const INITIAL_PROTOTYPES = [
       "Inkanini RS485 is an industrial operational technology (OT) intrusion detection firewall and RS485 bus telemetry monitoring system built by Team Embedded Intelligence for HackSecure 2026. It protects industrial RS485 serial communication lines and perimeter/sensor nodes from unauthorized write attacks and physical line faults, pairing hardware-level isolation with a live web monitoring dashboard.",
     repo: "",
     stack: ["RS485", "OT security", "Web dashboard"],
+    demoVideoPath: "/inkanini-rs485-preview.mp4",
     completion: null,
     missing: [],
     estimatedValue: null,
@@ -269,6 +272,7 @@ const INITIAL_PROTOTYPES = [
       "Illustrative example concept: a mobile-friendly tool for a neighborhood shop to record stock, sales, and customer credit in one place. This sample package shows how an existing project could be tailored for a local business.",
     repo: "",
     stack: [],
+    demoVideoPath: "/kasi-ledger-preview.mp4",
     completion: 70,
     missing: [],
     estimatedValue: "R14,500",
@@ -281,36 +285,32 @@ const INITIAL_PROTOTYPES = [
     ],
   },
   {
-    id: "example-community-aid",
-    title: "UbuntuAid",
-    summary: "An illustrative grant and voucher hub for community organizations.",
+    id: "example-fraud-lens",
+    title: "FraudLens",
+    summary: "A cybersecurity prototype helping South African SMMEs identify invoice fraud, suspicious supplier banking changes, and social engineering indicators.",
     description:
-      "Illustrative example concept: a community platform for collecting grant applications, tracking voucher status, and preparing a simple impact summary for an NGO or community organization.",
+      "FraudLens is a cybersecurity-focused hackathon prototype designed to help South African small, medium and micro enterprises (SMMEs) identify potential invoice fraud, suspicious supplier banking changes, and social engineering indicators. Developed during the HackSecure Innovation Challenge 2026, FraudLens explores how accessible digital tools can help small businesses make safer payment decisions without requiring advanced cybersecurity knowledge. The solution focuses on affordability, usability, and practical fraud prevention for businesses with limited security resources. Project status: Completed hackathon demonstration prototype. FraudLens is not a production-ready financial security service.",
     repo: "",
-    stack: [],
-    completion: 62,
+    stack: ["Cybersecurity", "Invoice fraud", "SMME safety"],
+    demoVideoPath: "/fraud-lens-preview.mp4",
+    completion: null,
     missing: [],
-    estimatedValue: "R18,500",
-    domain: "NGO & Social Impact",
-    illustrative: true,
-    includedTailoring: [
-      "Organization-specific application fields",
-      "Grant and voucher status dashboard",
-      "Simple impact export",
-    ],
+    estimatedValue: null,
+    domain: "Cybersecurity & SMME Safety",
   },
   {
-    id: "example-mzansi-fleet",
-    title: "MzansiFleet",
-    summary: "An illustrative trip and route log for a local taxi or delivery operator.",
+    id: "example-safe-bank",
+    title: "SafeBank",
+    summary: "A fintech prototype helping South Africans budget, save, learn, and make safer financial decisions.",
     description:
-      "Illustrative example concept: a simple operations tool for logging routes and trips, tracking fuel costs, and helping a small taxi or delivery team review its daily activity.",
+      "SafeBank is a fintech prototype developed by Team Finovators for the FNB App of the Year challenge. The project explores how digital technology can make financial management more accessible, understandable, and secure for South Africans. SafeBank brings together budgeting, savings, financial education, and scam awareness in a single user-friendly experience. Our vision is to help users not only manage their money, but also develop the knowledge and confidence to make safer financial decisions. Project status: Hackathon prototype. SafeBank is not a licensed banking platform and does not provide real banking services.",
     repo: "",
-    stack: [],
-    completion: 55,
+    stack: ["Budgeting", "Financial education", "Scam awareness"],
+    demoVideoPath: "/safe-bank-preview.mp4",
+    completion: null,
     missing: [],
-    estimatedValue: "R21,000",
-    domain: "Logistics & Mobility",
+    estimatedValue: null,
+    domain: "Fintech & Financial Inclusion",
     illustrative: true,
     includedTailoring: [
       "Driver-friendly route and trip log",
@@ -4135,6 +4135,11 @@ export default function GeekArchiveApp() {
                         {proto.description}
                       </p>
                     </details>
+                  )}
+                  {proto.demoVideoPath?.startsWith("/") && (
+                    <div className="mt-4">
+                      <VideoPreview project={proto} onOpen={() => setOpenProjectId(proto.id)} />
+                    </div>
                   )}
                   <div className="mt-3 flex flex-wrap gap-1.5">
                     {proto.stack.map((tech) => (
