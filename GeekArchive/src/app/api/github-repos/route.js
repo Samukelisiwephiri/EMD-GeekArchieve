@@ -48,7 +48,8 @@ export async function GET(request) {
   if (res.status === 403) return Response.json({ error: "GitHub's rate limit was reached. Try again later." }, { status: 429 });
   if (!res.ok) return Response.json({ error: "Couldn't read repositories from GitHub." }, { status: 502 });
 
-  const list = await res.json();
+  const list = await res.json().catch(() => null);
+  if (!Array.isArray(list)) return Response.json({ error: "Couldn't read repositories from GitHub." }, { status: 502 });
   const repos = list
     .filter((repo) => !repo.private)
     .map((repo) => ({

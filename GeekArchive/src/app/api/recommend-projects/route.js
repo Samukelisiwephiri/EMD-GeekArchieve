@@ -80,7 +80,12 @@ function clean(body) {
     stack: (Array.isArray(p.stack) ? p.stack : []).map((s) => text(s, 40)).filter(Boolean).slice(0, 15),
     repo: text(p.repo, 300),
   }));
-  return { need: text(body?.need, 1500), orgType: text(body?.orgType, 40), projects: projects.filter((p) => p.id && p.title) };
+  return {
+    need: text(body?.need, 1500),
+    // Written into an XML attribute in the prompt; keep it to plain words.
+    orgType: text(body?.orgType, 40).replace(/[^\w /-]/g, ""),
+    projects: projects.filter((p) => p.id && p.title),
+  };
 }
 
 function basicRecommendations(need, shortlist, note) {

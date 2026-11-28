@@ -60,6 +60,19 @@ export function PrivacyNotice() {
 export function ConsentGate({ open, userName, onAgree, onSignOut }) {
   const [agreed, setAgreed] = useState(false);
   const [showNotice, setShowNotice] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const agree = async () => {
+    setSaving(true);
+    setError("");
+    try {
+      await onAgree();
+    } catch (err) {
+      setError(err?.message || "Couldn't save your agreement. Please try again.");
+    } finally {
+      setSaving(false);
+    }
+  };
   return (
     <Modal open={open} onClose={onSignOut} title="Before you continue" subtitle={`Welcome, ${userName}`} size="md">
       <p className="text-sm leading-relaxed text-[#3B2314]">
@@ -79,9 +92,12 @@ export function ConsentGate({ open, userName, onAgree, onSignOut }) {
         <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="mt-1 h-4 w-4 accent-[#5E7A5E]" />
         <span>I have read the privacy notice and agree that Geek Archive may process my information as described.</span>
       </label>
+      {error && (
+        <p role="alert" className="mt-3 rounded-lg border border-[#E7C3BC] bg-[#FBEDEA] px-3 py-2 text-xs text-[#8A2C1E]">{error}</p>
+      )}
       <div className="mt-5 flex flex-wrap gap-2">
-        <button type="button" disabled={!agreed} onClick={onAgree} className="rounded-xl bg-[#163126] px-4 py-2.5 text-sm font-semibold text-[#C8DD9F] disabled:cursor-not-allowed disabled:opacity-50">
-          Agree and continue
+        <button type="button" disabled={!agreed || saving} onClick={agree} className="rounded-xl bg-[#163126] px-4 py-2.5 text-sm font-semibold text-[#C8DD9F] disabled:cursor-not-allowed disabled:opacity-50">
+          {saving ? "Saving…" : "Agree and continue"}
         </button>
         <button type="button" onClick={onSignOut} className="rounded-xl border border-[#D8CFC4] bg-white px-4 py-2.5 text-sm font-semibold text-[#3B2314]">
           Sign out

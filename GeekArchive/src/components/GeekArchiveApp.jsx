@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Sparkles,
   Users,
@@ -197,6 +197,9 @@ const initialsOf = (name) =>
     .toUpperCase() || "?";
 
 
+// Only http(s) links are rendered as links (never "javascript:" or an empty href).
+const safeLink = (url) => (/^https?:\/\//i.test(String(url || "").trim()) ? String(url).trim() : null);
+
 // "thandi.mokoena@example.co.za" -> "Thandi Mokoena"
 const nameFromEmail = (email) =>
   email && email.includes("@")
@@ -311,12 +314,6 @@ const INITIAL_PROTOTYPES = [
     missing: [],
     estimatedValue: null,
     domain: "Fintech & Financial Inclusion",
-    illustrative: true,
-    includedTailoring: [
-      "Driver-friendly route and trip log",
-      "Fuel and trip-cost summary",
-      "Team handover checklist",
-    ],
   },
 ];
 
@@ -650,6 +647,11 @@ export default function GeekArchiveApp() {
   const myOpenPods = myPods.filter((pod) => !pod.signedOff);
   const myActivePods = myOpenPods.filter((pod) => myRoleIn(pod).status === "accepted");
 
+  // Which account the current session belongs to. Supabase re-sends the session on
+  // token refresh and whenever the tab regains focus; only a different account should
+  // reset the open tab and the profile form.
+  const sessionUserIdRef = useRef(null);
+
   // Real accounts: when Supabase keys are set, restore the session and follow sign-in changes.
   useEffect(() => {
     if (!supabase) return undefined;
@@ -658,6 +660,7 @@ export default function GeekArchiveApp() {
     const applySession = async (session) => {
       if (cancelled) return;
       if (!session) {
+        sessionUserIdRef.current = null;
         setUser(null);
         setShowAuthLanding(true);
         return;
@@ -694,8 +697,11 @@ export default function GeekArchiveApp() {
         consentAt: profile?.popia_consent_at || null,
         detailsChecked: true,
       });
-      setNewTalent((current) => ({ ...current, name }));
-      setActiveTab(isAdminAccount ? "verifications" : role === "Youth Pod Talent" ? "talent" : "match");
+      if (sessionUserIdRef.current !== authUser.id) {
+        sessionUserIdRef.current = authUser.id;
+        setNewTalent((current) => ({ ...current, name }));
+        setActiveTab(isAdminAccount ? "verifications" : role === "Youth Pod Talent" ? "talent" : "match");
+      }
       setShowAuthLanding(false);
     };
 
@@ -1067,6 +1073,7 @@ export default function GeekArchiveApp() {
       setContactRequests([]);
       setTalentProfiles([]);
       setPods([]);
+      sessionUserIdRef.current = null;
     }
     setUser(null);
     setShowVerify(false);
@@ -1090,6 +1097,14 @@ export default function GeekArchiveApp() {
   };
 
   const handleExplorePlatform = () => {
+    // With a real database, projects and profiles are only readable when signed in, so a
+    // made-up preview user would see nothing and get stuck at the consent step.
+    if (supabase) {
+      setAuthError("");
+      setAuthNotice("Sign in or create a free account to explore Geek Archive. Projects are shown to signed-in, verified members.");
+      document.getElementById("auth-email")?.focus();
+      return;
+    }
     const role = authRole;
     const name = user?.name || "Preview User";
     setUser((current) => ({
@@ -2272,10 +2287,8 @@ export default function GeekArchiveApp() {
     const now = new Date().toISOString();
     if (supabase) {
       const { error } = await supabase.rpc("record_popia_consent", { p_version: POPIA_NOTICE_VERSION });
-      if (error) {
-        setAuthError(error.message);
-        return;
-      }
+      // Shown by the consent window (the sign-in page's error box isn't on screen here).
+      if (error) throw new Error(error.message || "Couldn't save your agreement. Please try again.");
       setUser((current) => ({ ...current, consentAt: now }));
       return;
     }
@@ -2530,6 +2543,13 @@ export default function GeekArchiveApp() {
   useEffect(() => {
     if (isAdmin && activeTab === "accounts") loadAdminAccounts().catch(() => {});
   }, [isAdmin, activeTab, verifications]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // "Your password has been changed" goes away after a few seconds.
+  useEffect(() => {
+    if (recoveryMessage.type !== "ok") return undefined;
+    const timer = window.setTimeout(() => setRecoveryMessage({ type: "", text: "" }), 5000);
+    return () => window.clearTimeout(timer);
+  }, [recoveryMessage.type]);
 
   const openProject = openProjectId ? prototypes.find((p) => p.id === openProjectId) || null : null;
 
@@ -3648,15 +3668,17 @@ export default function GeekArchiveApp() {
                               <UserRound className="h-3 w-3" />
                               View profile
                             </button>
-                            <a
-                              href={member.profile.portfolio}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-1 font-semibold text-[#3F5D3F] hover:underline"
-                            >
-                              <Link2 className="h-3 w-3" />
-                              Portfolio
-                            </a>
+                            {safeLink(member.profile.portfolio) && (
+                              <a
+                                href={safeLink(member.profile.portfolio)}
+                                target="_blank"
+                                rel="noreferrer noopener"
+                                className="inline-flex items-center gap-1 font-semibold text-[#3F5D3F] hover:underline"
+                              >
+                                <Link2 className="h-3 w-3" />
+                                Portfolio
+                              </a>
+                            )}
                           </div>
                         </div>
                       )}
@@ -4076,7 +4098,7 @@ export default function GeekArchiveApp() {
                     </p>
                   </div>
                   <span className="rounded-full bg-[#EEF4EE] px-3 py-1 text-xs font-semibold text-[#3F5D3F]">
-                    {prototypes.length} projects
+                    {visiblePrototypes.length} project{visiblePrototypes.length === 1 ? "" : "s"}
                   </span>
                   <label className="relative w-full">
                     <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#7C8B80]" />
@@ -4428,15 +4450,17 @@ export default function GeekArchiveApp() {
                       ))}
                     </div>
                     <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[#6E5A4F]">
-                      <a
-                        href={profile.portfolio}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 font-semibold text-[#3F5D3F] hover:underline"
-                      >
-                        <Link2 className="h-3.5 w-3.5" />
-                        Portfolio
-                      </a>
+                      {safeLink(profile.portfolio) && (
+                        <a
+                          href={safeLink(profile.portfolio)}
+                          target="_blank"
+                          rel="noreferrer noopener"
+                          className="inline-flex items-center gap-1 font-semibold text-[#3F5D3F] hover:underline"
+                        >
+                          <Link2 className="h-3.5 w-3.5" />
+                          Portfolio
+                        </a>
+                      )}
                       <span>{profile.experienceLevel}</span>
                       {profile.preferredFocus && <span>{profile.preferredFocus}</span>}
                       {profile.strengthArea && <span>{profile.strengthArea}</span>}
