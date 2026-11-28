@@ -285,6 +285,9 @@ on conflict (slug) do update set
   included_tailoring = excluded.included_tailoring,
   active = true;
 
+-- Never NULL: signed-out callers (and accounts without a profile) get 'none'. A NULL here
+-- made checks like "if role <> 'admin' then raise" pass silently (NULL <> 'admin' is
+-- not true), which let signed-out visitors run the admin functions.
 create or replace function public.get_current_profile_role()
 returns text
 language sql
@@ -292,7 +295,7 @@ stable
 security definer
 set search_path = public, auth, pg_temp
 as $$
-  select role from public.profiles where id = auth.uid();
+  select coalesce((select role from public.profiles where id = auth.uid()), 'none');
 $$;
 
 -- True when the account is verified (admins always count as verified).
@@ -1267,7 +1270,7 @@ declare
   my_role text := public.get_current_profile_role();
   is_org boolean := p_account_type in ('smme', 'ngo');
 begin
-  if auth.uid() is null or my_role is null then
+  if auth.uid() is null or my_role = 'none' then
     raise exception 'Please sign in first';
   end if;
   if (my_role = 'organization' and not is_org) or (my_role = 'youth' and is_org) then
@@ -1549,3 +1552,34 @@ $$;
 grant execute on function public.admin_list_accounts() to authenticated;
 grant execute on function public.admin_confirm_email(uuid) to authenticated;
 grant execute on function public.admin_verify_account(uuid) to authenticated;
+
+-- ---------------------------------------------------------------------------------
+-- Security: only signed-in users may call the app's functions. Supabase grants EXECUTE
+-- to anon (signed-out visitors) by default; take that away from every app function.
+-- Trigger functions are never called directly, so nobody needs EXECUTE on them.
+-- ---------------------------------------------------------------------------------
+do $$
+declare
+  f text;
+begin
+  foreach f in array array[
+    'get_current_profile_role()', 'is_verified(uuid)', 'is_pod_member(uuid, uuid)',
+    'has_assigned_prototype(uuid, uuid)', 'is_matched_talent(uuid, uuid)',
+    'request_youth_pod(text, text, uuid, text, text)', 'sign_off_youth_pod(uuid)',
+    'respond_to_pod_invite(uuid, boolean)', 'review_verification(uuid, text, text)',
+    'admin_list_verifications()', 'record_popia_consent(text)', 'delete_my_account()',
+    'save_account_details(text, text, text, text, text, text)', 'admin_list_team()',
+    'admin_invite(text)', 'admin_cancel_invite(text)', 'admin_remove(uuid)',
+    'admin_list_accounts()', 'admin_confirm_email(uuid)', 'admin_verify_account(uuid)'
+  ] loop
+    execute format('revoke execute on function public.%s from public, anon', f);
+    execute format('grant execute on function public.%s to authenticated', f);
+  end loop;
+  foreach f in array array[
+    'handle_new_auth_user()', 'stamp_prototype_owner()', 'stamp_contact_request()',
+    'stamp_verification()', 'apply_admin_invite()'
+  ] loop
+    execute format('revoke execute on function public.%s from public, anon, authenticated', f);
+  end loop;
+end;
+$$;
