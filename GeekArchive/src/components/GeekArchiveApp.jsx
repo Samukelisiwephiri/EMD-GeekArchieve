@@ -38,7 +38,7 @@ import {
 } from "lucide-react";
 import InteractiveAuthBackdrop from "./InteractiveAuthBackdrop";
 import ProjectLinks, { VideoPlayer, VideoPreview } from "./ProjectLinks";
-import { ProjectDetail } from "./ProjectTheatre";
+import { ProjectDetail, useVideoSources } from "./ProjectTheatre";
 import Modal from "./Modal";
 import StudentProfile from "./StudentProfile";
 import AiAnalysisPanel from "./AiAnalysisPanel";
@@ -90,11 +90,21 @@ const uniqueList = (value) => {
 // --- Supabase <-> app mapping for the `prototypes` table ---------------------------
 // The embedding column is left out on purpose: it is large and the UI does not use it.
 const PROTOTYPE_COLUMNS =
-  "id, title, aliases, summary, description, repo_url, tech_stack, completion_pct, " +
+  "id, slug, title, aliases, summary, description, repo_url, tech_stack, completion_pct, " +
   "missing_modules, domain, demo_video_url, demo_video_path, category, showcased, suggested_price, is_illustrative, included_tailoring, " +
   "created_by, owner_display_name, owner_role, created_at";
 
 const ROLE_LABELS = { youth: "Youth Pod Talent", organization: "SMME / NGO", admin: "SMME / NGO" };
+
+// Demo videos that ship with the site (public/) for the built-in projects seeded in the
+// database (supabase/schema.sql, by slug). The database can't store these paths: its
+// demo_video_path column only holds uploads ("<owner id>/<file>").
+const BUILT_IN_DEMO_VIDEOS = {
+  "reka-loka": "/reka-local-preview.mp4",
+  "hlokomela-ai": "/hlokomela-ai-preview.mp4",
+  "inkanini-rs485": "/inkanini-rs485-preview.mp4",
+  "example-kasi-ledger": "/kasi-ledger-preview.mp4",
+};
 
 const fromPrototypeRow = (row) => ({
   id: row.id,
@@ -104,7 +114,7 @@ const fromPrototypeRow = (row) => ({
   description: row.description || "",
   repo: row.repo_url || "",
   demoVideo: row.demo_video_url || "",
-  demoVideoPath: row.demo_video_path || "",
+  demoVideoPath: row.demo_video_path || (!row.demo_video_url && BUILT_IN_DEMO_VIDEOS[row.slug]) || "",
   category: row.category || "",
   showcased: row.showcased !== false,
   stack: row.tech_stack || [],
@@ -2041,6 +2051,8 @@ export default function GeekArchiveApp() {
       .toLowerCase();
     return searchable.includes(archiveQuery.trim().toLowerCase());
   });
+  // Playable links for uploaded demo videos on the Discover list (signed in one batch).
+  const videoSourceFor = useVideoSources(isYouth ? [] : visiblePrototypes);
 
   // Who sees what:
   // - Youth only ever see the projects they posted themselves (never another developer's).
@@ -4158,9 +4170,13 @@ export default function GeekArchiveApp() {
                       </p>
                     </details>
                   )}
-                  {proto.demoVideoPath?.startsWith("/") && (
+                  {hasDemoVideo(proto) && (
                     <div className="mt-4">
-                      <VideoPreview project={proto} onOpen={() => setOpenProjectId(proto.id)} />
+                      <VideoPreview
+                        project={proto}
+                        src={videoSourceFor(proto)?.kind === "file" ? videoSourceFor(proto).src : null}
+                        onOpen={() => setOpenProjectId(proto.id)}
+                      />
                     </div>
                   )}
                   <div className="mt-3 flex flex-wrap gap-1.5">

@@ -13,8 +13,11 @@ import { hasDemoVideo, resolveDemoVideo } from "../lib/demoVideos";
 export function VideoPlayer({ project, autoplay = true, rounded = true }) {
   const corner = rounded ? "rounded-2xl" : "";
   const [video, setVideo] = useState(() => (project.demoVideoPath ? undefined : toVideoEmbed(project.demoVideo, { autoplay })));
+  // The browser couldn't decode the file (e.g. an iPhone HEVC .mov in Chrome on Windows).
+  const [unplayable, setUnplayable] = useState(false);
   useEffect(() => {
     let alive = true;
+    setUnplayable(false);
     if (!project.demoVideoPath) {
       setVideo(toVideoEmbed(project.demoVideo, { autoplay }));
       return undefined;
@@ -42,6 +45,20 @@ export function VideoPlayer({ project, autoplay = true, rounded = true }) {
       </div>
     ) : null;
   }
+  if (unplayable) {
+    return (
+      <div className={`flex aspect-video w-full flex-col items-center justify-center gap-2 ${corner} bg-black px-6 text-center text-xs text-white/80`} role="alert">
+        <span>This browser can&apos;t play this video file.</span>
+        <span className="text-white/60">
+          It may be an iPhone video in HEVC format. Try another browser (Safari or Edge), or ask the student to
+          upload it as MP4.
+        </span>
+        <a href={video.src} target="_blank" rel="noreferrer noopener" className="font-semibold text-[#C8DD9F] underline">
+          Open the video file
+        </a>
+      </div>
+    );
+  }
   return (
     <div className={`aspect-video w-full overflow-hidden ${corner} bg-black`}>
       {video.kind === "iframe" ? (
@@ -64,6 +81,7 @@ export function VideoPlayer({ project, autoplay = true, rounded = true }) {
           preload="metadata"
           className="h-full w-full"
           title={`${project.title} demo video`}
+          onError={() => setUnplayable(true)}
         />
       )}
     </div>
@@ -72,12 +90,14 @@ export function VideoPlayer({ project, autoplay = true, rounded = true }) {
 
 /**
  * Big clickable preview for a project card. Clicking it calls onOpen (which opens
- * the project with the video playing).
+ * the project with the video playing). `src` is the playable link of an uploaded video
+ * (a short-lived signed URL); its first frame is shown as the picture.
  */
-export function VideoPreview({ project, onOpen }) {
+export function VideoPreview({ project, onOpen, src = null }) {
   if (!hasDemoVideo(project)) return null;
   const provider = project.demoVideoPath ? "Uploaded video" : toVideoEmbed(project.demoVideo).provider;
   const thumb = project.demoVideoPath ? null : videoThumbnail(project.demoVideo);
+  const bundled = project.demoVideoPath?.startsWith("/");
   return (
     <button
       type="button"
@@ -85,13 +105,26 @@ export function VideoPreview({ project, onOpen }) {
       aria-label={`Play demo of ${project.title}`}
       className="group relative mb-4 block aspect-video w-full overflow-hidden rounded-xl bg-gradient-to-br from-[#163126] via-[#1F4434] to-[#3B5E48] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#C8DD9F]"
     >
-      {project.demoVideoPath?.startsWith("/") && (
+      {bundled && (
         // eslint-disable-next-line jsx-a11y/media-has-caption
         <video
           src={project.demoVideoPath}
           muted
           loop
           autoPlay
+          playsInline
+          preload="metadata"
+          aria-hidden="true"
+          tabIndex={-1}
+          className="absolute inset-0 h-full w-full object-cover opacity-90 transition duration-300 group-hover:scale-[1.03] group-hover:opacity-100"
+        />
+      )}
+      {!bundled && src && (
+        // Uploaded video: show its first frame only (no autoplay, to save mobile data).
+        // eslint-disable-next-line jsx-a11y/media-has-caption
+        <video
+          src={`${src}#t=0.5`}
+          muted
           playsInline
           preload="metadata"
           aria-hidden="true"
