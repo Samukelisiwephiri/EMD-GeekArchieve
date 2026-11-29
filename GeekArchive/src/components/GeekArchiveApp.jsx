@@ -48,6 +48,7 @@ import AdminVerifications from "./AdminVerifications";
 import AdminTeam from "./AdminTeam";
 import AdminAccounts from "./AdminAccounts";
 import { ConsentGate, PrivacyCenter, PrivacyNotice } from "./Privacy";
+import { TERMS_VERSION, TermsGate, usernameProblem } from "./Terms";
 import { AccountDetailsFields, AccountDetailsGate } from "./AccountDetails";
 import {
   accountTypesFor,
@@ -526,6 +527,7 @@ export default function GeekArchiveApp() {
   const [showPrivacy, setShowPrivacy] = useState(false);
   const [showNotice, setShowNotice] = useState(false);
   const [signupConsent, setSignupConsent] = useState(false);
+  const [signupUsername, setSignupUsername] = useState("");
   // Sign-up details (required) and the password confirmation.
   const [signupDetails, setSignupDetails] = useState(() => emptyAccountDetails("youth"));
   const [authPassword2, setAuthPassword2] = useState("");
@@ -580,13 +582,15 @@ export default function GeekArchiveApp() {
   // Organisations must be verified to see student work, and students must be verified to be shown.
   const canSeeStudentWork = (ownerId) => isVerified && isOwnerVerified(ownerId);
   const consentAt = user?.consentAt || (user?.id ? consents[user.id] : null) || null;
-  const needsConsent = Boolean(user) && !showAuthLanding && !consentAt;
+  // Terms and conditions come first: without agreeing, nobody (except admins) gets into the app.
+  const needsTerms = Boolean(user) && !showAuthLanding && !user.isAdmin && user.termsVersion !== TERMS_VERSION;
+  const needsConsent = Boolean(user) && !showAuthLanding && !needsTerms && !consentAt;
   const myDetails = user?.id ? accountDetails[user.id] || null : null;
   const myGroup = isYouth ? "youth" : "organization";
   // Every account needs its registered details (Google/GitHub sign-ups and older accounts
   // are asked after sign-in). With Supabase, wait until they've been looked up.
   const needsDetails =
-    Boolean(user) && !showAuthLanding && !isAdmin && !needsConsent && (!supabase || user.detailsChecked) && !myDetails;
+    Boolean(user) && !showAuthLanding && !isAdmin && !needsTerms && !needsConsent && (!supabase || user.detailsChecked) && !myDetails;
   const navTabs = isAdmin
     ? [
         { id: "verifications", label: "Verifications" },
@@ -722,6 +726,9 @@ export default function GeekArchiveApp() {
         isAdmin: isAdminAccount,
         consentAt: profile?.popia_consent_at || null,
         detailsChecked: true,
+        username: authUser.user_metadata?.username || "",
+        termsVersion: authUser.user_metadata?.terms_version || null,
+        termsAcceptedAt: authUser.user_metadata?.terms_accepted_at || null,
       });
       if (sessionUserIdRef.current !== authUser.id) {
         sessionUserIdRef.current = authUser.id;
@@ -902,6 +909,13 @@ export default function GeekArchiveApp() {
         return;
       }
     }
+    if (isEmailSignup && signupGroup === "youth") {
+      const problem = usernameProblem(signupUsername);
+      if (problem) {
+        setAuthError(problem);
+        return;
+      }
+    }
     if (isEmailSignup && !signupConsent) {
       setAuthError("Please agree to the privacy notice to create an account.");
       return;
@@ -935,6 +949,7 @@ export default function GeekArchiveApp() {
                 organization_name: signupClean.organizationName,
                 registration_number: signupClean.registrationNumber,
                 role: authRole === "SMME / NGO" ? "organization" : "youth",
+                ...(signupGroup === "youth" ? { username: signupUsername.trim() } : {}),
                 popia_consent_at: new Date().toISOString(),
                 popia_notice_version: POPIA_NOTICE_VERSION,
               },
@@ -998,7 +1013,10 @@ export default function GeekArchiveApp() {
         : talentProfiles.find((profile) => profile.userId === demoId)?.name || registered?.name || derivedName;
     if (signupClean && !demoAdmin) {
       setAccountDetails((current) => ({ ...current, [demoId]: signupClean }));
-      setDemoAccounts((current) => ({ ...current, [emailKey]: { id: demoId, name: displayName } }));
+      setDemoAccounts((current) => ({
+        ...current,
+        [emailKey]: { id: demoId, name: displayName, username: signupGroup === "youth" ? signupUsername.trim() : "" },
+      }));
     }
     if (!isOAuth && authMode === "signup" && signupConsent) {
       setConsents((current) => ({ ...current, [demoId]: current[demoId] || new Date().toISOString() }));
@@ -1018,6 +1036,8 @@ export default function GeekArchiveApp() {
       role: becomesAdmin ? "Admin" : authRole,
       provider: providerLabel,
       isAdmin: becomesAdmin,
+      username: isEmailSignup && signupGroup === "youth" ? signupUsername.trim() : registered?.username || "",
+      termsVersion: registered?.termsVersion || null,
     });
     setNewTalent((current) => ({ ...current, name: displayName }));
     setActiveTab(becomesAdmin ? "verifications" : authRole === "Youth Pod Talent" ? "talent" : "match");
@@ -2367,6 +2387,25 @@ export default function GeekArchiveApp() {
     setAdminTeam(next);
   };
 
+  const handleAcceptTerms = async () => {
+    if (!user?.id) return;
+    const now = new Date().toISOString();
+    if (supabase) {
+      const { error } = await supabase.auth.updateUser({ data: { terms_version: TERMS_VERSION, terms_accepted_at: now } });
+      if (error) throw new Error(error.message || "Couldn't save your agreement. Please try again.");
+    } else if (user.email) {
+      const key = user.email.toLowerCase();
+      setDemoAccounts((current) => (current[key] ? { ...current, [key]: { ...current[key], termsVersion: TERMS_VERSION } } : current));
+    }
+    setUser((current) => (current ? { ...current, termsVersion: TERMS_VERSION, termsAcceptedAt: now } : current));
+  };
+
+  const handleDeclineTerms = async () => {
+    await handleSignOut();
+    setAuthError("");
+    setAuthNotice("You did not agree to the terms and conditions, so you can't use Geek Archive. Sign in again if you change your mind.");
+  };
+
   const handleConsent = async () => {
     if (!user?.id) return;
     const now = new Date().toISOString();
@@ -2384,6 +2423,7 @@ export default function GeekArchiveApp() {
   const privacySummary = [
     { label: "Name", value: user?.name || "—" },
     { label: "Email", value: user?.email || "—" },
+    ...(isYouth ? [{ label: "Username", value: user?.username || "—" }] : []),
     { label: "Role", value: user?.role || "—" },
     { label: "Verification", value: myVerification ? `${ACCOUNT_TYPES[myVerification.accountType]?.label || ""} · ${myVerification.status}` : "Not started" },
     ...(isYouth
@@ -3098,6 +3138,27 @@ export default function GeekArchiveApp() {
                     onChange={setSignupDetails}
                     idPrefix="signup"
                   />
+                )}
+                {authMode === "signup" && authRole !== "SMME / NGO" && (
+                  <div>
+                    <label htmlFor="signup-username" className="block text-xs font-semibold text-[#3B2314] mb-1">
+                      Username{" "}
+                      <span className="font-normal text-[#6E5A4F]">(use your GitHub username if possible)</span>
+                    </label>
+                    <input
+                      id="signup-username"
+                      type="text"
+                      required
+                      autoComplete="username"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      maxLength={39}
+                      value={signupUsername}
+                      onChange={(e) => setSignupUsername(e.target.value.replace(/\s+/g, ""))}
+                      placeholder="e.g. thando-dev"
+                      className="w-full rounded-xl border border-[#D8CFC4] bg-[#FAF8F5] px-3.5 py-2 text-sm text-[#2C1A10] focus:border-[#5E7A5E] focus:outline-none"
+                    />
+                  </div>
                 )}
                 <div>
                   <label htmlFor="auth-email" className="block text-xs font-semibold text-[#3B2314] mb-1">
@@ -5009,6 +5070,9 @@ export default function GeekArchiveApp() {
         </p>
       )}
 
+      {needsTerms && (
+        <TermsGate key={user.id} open userName={user.name} onAgree={handleAcceptTerms} onDecline={handleDeclineTerms} />
+      )}
       <ConsentGate
         open={needsConsent}
         userName={user?.name || ""}
