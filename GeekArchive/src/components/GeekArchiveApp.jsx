@@ -609,6 +609,8 @@ export default function GeekArchiveApp() {
     "I run a neighborhood spaza shop and lose track of daily stock counts and customer credit balances on paper."
   );
   const [orgType, setOrgType] = useState("SMME");
+  const [requestIntent, setRequestIntent] = useState("buy");
+  const [offerAmount, setOfferAmount] = useState("");
   const [matchedResult, setMatchedResult] = useState({
     translatedSpec: problemBrief,
     prototype: null,
@@ -629,8 +631,7 @@ export default function GeekArchiveApp() {
   const [podInviteError, setPodInviteError] = useState("");
   // Example offers and the student's practice answers (never saved).
   const [sampleAnswers, setSampleAnswers] = useState({});
-  // What an SMME/NGO offers the students when requesting a pod, plus a short message.
-  const [podOffer, setPodOffer] = useState("");
+  // What an SMME/NGO offers the students when requesting a pod.
   const [podMessage, setPodMessage] = useState("");
   const [newRepoCategory, setNewRepoCategory] = useState("");
   const [newRepoDescription, setNewRepoDescription] = useState("");
@@ -1144,6 +1145,11 @@ export default function GeekArchiveApp() {
   const handleTranslateAndMatch = (e) => {
     e.preventDefault();
     const text = problemBrief.toLowerCase();
+    const intentTerms = {
+      buy: ["buy", "adopt", "use", "solution", "service", "customer"],
+      invest: ["invest", "scale", "growth", "fund", "return", "market"],
+      collaborate: ["collaborate", "partner", "work", "co-build", "pilot", "support"],
+    }[requestIntent] || [];
     const searchTerms = text
       .split(/[^a-z0-9]+/)
       .filter((term) => term.length > 2 && !MATCH_STOPWORDS.has(term));
@@ -1166,9 +1172,10 @@ export default function GeekArchiveApp() {
           .join(" ")
           .toLowerCase();
         const relevance = searchTerms.reduce((total, term) => total + (searchable.includes(term) ? 1 : 0), 0);
+        const intentRelevance = intentTerms.reduce((total, term) => total + (searchable.includes(term) ? 1 : 0), 0);
         // Real, verified student work that fits the brief comes before the built-in examples.
         const isStudentWork = project.ownerRole === "Youth Pod Talent" && !project.illustrative;
-        return { project, score: relevance + (isStudentWork && relevance >= 2 ? 2 : 0) };
+        return { project, score: relevance + intentRelevance + (isStudentWork && relevance >= 2 ? 2 : 0) };
       })
       .sort((a, b) => b.score - a.score);
     const chosenProto = rankedProjects[0]?.score > 0 ? rankedProjects[0].project : null;
@@ -1952,12 +1959,18 @@ export default function GeekArchiveApp() {
   const handleRequestPod = async () => {
     const project = matchedResult.prototype;
     if (isYouth || !isVerified || !project) return;
-    const offer = podOffer.trim();
+    const amount = Number(offerAmount);
     const message = podMessage.trim();
-    if (offer.length < 5) {
-      setPodRequest({ status: "error", message: "Say what you're offering the students, e.g. a stipend or a reference letter." });
+    const intentLabel = { buy: "Buying", invest: "Investing", collaborate: "Collaborating" }[requestIntent] || "Collaborating";
+    if (!offerAmount.trim() || !Number.isFinite(amount) || amount < 0) {
+      setPodRequest({ status: "error", message: "Choose a recommended ZAR amount or enter a valid amount." });
       return;
     }
+    if (message.length < 10) {
+      setPodRequest({ status: "error", message: "Add a short message of at least 10 characters so the developer understands your request." });
+      return;
+    }
+    const offer = `${intentLabel} request · R${amount.toLocaleString("en-ZA")}`;
     setPodRequest({ status: "loading", message: "" });
     if (supabase) {
       const { error } = await supabase.rpc("request_youth_pod", {
@@ -1983,6 +1996,8 @@ export default function GeekArchiveApp() {
           need: problemBrief.trim(),
           offer,
           offerMessage: message,
+          intent: requestIntent,
+          amount,
           stage: "Waiting for students to accept",
           progress: 0,
           signedOff: false,
@@ -2003,7 +2018,7 @@ export default function GeekArchiveApp() {
       status: "done",
       message: `Offer sent for ${project.title}. The matched students will accept or decline it.`,
     });
-    setPodOffer("");
+    setOfferAmount("");
     setPodMessage("");
     setOffersView("current");
     setActiveTab("pods");
@@ -3742,33 +3757,48 @@ export default function GeekArchiveApp() {
                 <div className="rounded-xl border border-[#C8DD9F] bg-[#F4F9EC] p-4">
                   <p className="text-sm font-semibold text-[#163126]">Ready to start?</p>
                   <p className="mt-0.5 text-xs text-[#3E4F46]">
-                    Send an offer to the matched verified students for {matchedResult.prototype.title}. They see your
-                    need, your offer and your message, and accept or decline it.
+                    Tell the developer whether you want to buy, invest or collaborate. The built-in matcher uses that
+                    intent with your need to rank solutions that fit your situation. They see your request and can accept
+                    or reject it in their developer portal.
                   </p>
                   {isVerified ? (
                     <>
-                    <label htmlFor="pod-offer" className="mt-3 block text-xs font-semibold text-[#163126]">
-                      What you&apos;re offering
-                    </label>
-                    <input
-                      id="pod-offer"
-                      type="text"
-                      maxLength={300}
-                      value={podOffer}
-                      onChange={(e) => setPodOffer(e.target.value)}
-                      placeholder="e.g. R4,000 stipend for 6 weeks + a reference letter"
-                      className="mt-1 w-full rounded-xl border border-[#C8D4C7] bg-white px-3.5 py-2 text-sm"
-                    />
+                    <div className="mt-3 rounded-xl border border-[#C8D4C7] bg-white p-3.5">
+                      <p className="text-[11px] font-bold uppercase tracking-wide text-[#5E7A5E]">Step 1 · How would you like to work with the developer?</p>
+                      <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                        {[
+                          ["buy", "Buy a solution", "Adopt or commission the project"],
+                          ["invest", "Invest", "Fund growth or a pilot"],
+                          ["collaborate", "Collaborate", "Co-build, pilot or partner"],
+                        ].map(([value, label, hint]) => (
+                          <label key={value} className={`cursor-pointer rounded-xl border p-3 ${requestIntent === value ? "border-[#5E7A5E] bg-[#F4F9EC]" : "border-[#E6DFD5] bg-[#FAF8F5]"}`}>
+                            <input type="radio" name="request-intent" value={value} checked={requestIntent === value} onChange={() => setRequestIntent(value)} className="sr-only" />
+                            <span className="block text-xs font-bold text-[#163126]">{label}</span>
+                            <span className="mt-1 block text-[11px] text-[#6E5A4F]">{hint}</span>
+                          </label>
+                        ))}
+                      </div>
+                      <p className="mt-2 text-[11px] text-[#6E5A4F]">This is a screening aid, not a guarantee that a project is suitable or investable.</p>
+                    </div>
+                    <div className="mt-3 rounded-xl border border-[#C8D4C7] bg-white p-3.5">
+                      <label htmlFor="pod-amount" className="block text-[11px] font-bold uppercase tracking-wide text-[#5E7A5E]">Step 2 · Recommended amount (ZAR)</label>
+                      <input id="pod-amount" type="number" min="0" step="500" list="pod-amount-recommendations" required value={offerAmount} onChange={(e) => setOfferAmount(e.target.value)} placeholder={requestIntent === "invest" ? "e.g. 25000" : requestIntent === "buy" ? "e.g. 10000" : "e.g. 5000"} className="mt-2 w-full rounded-xl border border-[#C8D4C7] bg-[#FAF8F5] px-3.5 py-2 text-sm" />
+                      <datalist id="pod-amount-recommendations">
+                        {(requestIntent === "invest" ? [10000, 25000, 50000, 100000] : requestIntent === "buy" ? [2500, 5000, 10000, 25000] : [0, 2500, 5000, 15000]).map((amount) => <option key={amount} value={amount}>R{amount.toLocaleString("en-ZA")}</option>)}
+                      </datalist>
+                      <p className="mt-1 text-[11px] text-[#6E5A4F]">Suggested starting points: {requestIntent === "invest" ? "R10,000 · R25,000 · R50,000 · R100,000" : requestIntent === "buy" ? "R2,500 · R5,000 · R10,000 · R25,000" : "R0 · R2,500 · R5,000 · R15,000"}. You can enter another amount.</p>
+                    </div>
                     <label htmlFor="pod-message" className="mt-3 block text-xs font-semibold text-[#163126]">
-                      Message to the students <span className="font-normal text-[#5C6B5F]">(optional)</span>
+                      Step 3 · Short message <span className="font-normal text-[#8A2C1E]">(required)</span>
                     </label>
                     <textarea
                       id="pod-message"
                       rows={2}
                       maxLength={600}
+                      required
                       value={podMessage}
                       onChange={(e) => setPodMessage(e.target.value)}
-                      placeholder="A short hello: who you are and why you'd like to work with them."
+                      placeholder="Tell the developer who you are, what you need, and what you would like to do next."
                       className="mt-1 w-full rounded-xl border border-[#C8D4C7] bg-white px-3.5 py-2 text-sm"
                     />
                     <button
@@ -3778,7 +3808,7 @@ export default function GeekArchiveApp() {
                       className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[#163126] px-4 py-2 text-sm font-semibold text-[#C8DD9F] disabled:opacity-70"
                     >
                       <Users className="h-4 w-4" />
-                      {podRequest.status === "loading" ? "Sending…" : "Send offer"}
+                      {podRequest.status === "loading" ? "Submitting…" : "Submit request"}
                     </button>
                     </>
                   ) : !verificationKnown ? (
