@@ -35,6 +35,7 @@ import {
   UserRound,
   Upload,
   RotateCcw,
+  HandCoins,
 } from "lucide-react";
 import InteractiveAuthBackdrop from "./InteractiveAuthBackdrop";
 import ProjectLinks, { VideoPlayer, VideoPreview } from "./ProjectLinks";
@@ -95,6 +96,8 @@ const PROTOTYPE_COLUMNS =
   "created_by, owner_display_name, owner_role, created_at";
 
 const ROLE_LABELS = { youth: "Youth Pod Talent", organization: "SMME / NGO", admin: "SMME / NGO" };
+// Smallest offer (in rand) an SMME/NGO can make on a project.
+const MIN_OFFER_ZAR = 1000;
 
 // Demo videos that ship with the site (public/) for the built-in projects seeded in the
 // database (supabase/schema.sql, by slug). The database can't store these paths: its
@@ -609,8 +612,11 @@ export default function GeekArchiveApp() {
     "I run a neighborhood spaza shop and lose track of daily stock counts and customer credit balances on paper."
   );
   const [orgType, setOrgType] = useState("SMME");
-  const [requestIntent, setRequestIntent] = useState("buy");
+  const [requestIntent, setRequestIntent] = useState("");
   const [offerAmount, setOfferAmount] = useState("");
+  // The project an SMME/NGO is making an offer on ("Make an offer" page), and whether it came from "Describe a need".
+  const [offerProjectId, setOfferProjectId] = useState(null);
+  const [offerFromMatch, setOfferFromMatch] = useState(false);
   const [matchedResult, setMatchedResult] = useState({
     translatedSpec: problemBrief,
     prototype: null,
@@ -1959,32 +1965,60 @@ export default function GeekArchiveApp() {
     );
   };
 
-  const handleRequestPod = async () => {
-    const project = matchedResult.prototype;
-    if (isYouth || !isVerified || !project) return;
+  const openOfferPage = (project, fromMatch = false) => {
+    if (!project || isYouth || isAdmin) return;
+    setOfferProjectId(project.id);
+    setOfferFromMatch(fromMatch);
+    setPodRequest({ status: "idle", message: "" });
+    setOpenProjectId(null);
+    setActiveTab("offer");
+    if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const handleRequestPod = async (e) => {
+    e?.preventDefault?.();
+    const project = prototypes.find((p) => p.id === offerProjectId);
+    if (isYouth || !isVerified || !project || podRequest.status === "loading") return;
     const amount = Number(offerAmount);
     const message = podMessage.trim();
-    const intentLabel = { buy: "Buying", invest: "Investing", collaborate: "Collaborating" }[requestIntent] || "Collaborating";
-    if (!offerAmount.trim() || !Number.isFinite(amount) || amount < 0) {
-      setPodRequest({ status: "error", message: "Choose a recommended ZAR amount or enter a valid amount." });
+    const intentLabel = { buy: "Buy", invest: "Invest", collaborate: "Collaborate" }[requestIntent];
+    if (!intentLabel) {
+      setPodRequest({ status: "error", message: "Choose what your offer is: buy, invest or collaborate." });
+      return;
+    }
+    if (!String(offerAmount).trim() || !Number.isFinite(amount) || amount < MIN_OFFER_ZAR) {
+      setPodRequest({ status: "error", message: `Enter an amount of at least R${MIN_OFFER_ZAR.toLocaleString("en-ZA")}.` });
+      return;
+    }
+    if (amount > 100000000) {
+      setPodRequest({ status: "error", message: "That amount is too large. Please check it and try again." });
       return;
     }
     if (message.length < 10) {
-      setPodRequest({ status: "error", message: "Add a short message of at least 10 characters so the developer understands your request." });
+      setPodRequest({ status: "error", message: "Add a short message of at least 10 characters explaining your offer." });
       return;
     }
-    const offer = `${intentLabel} request · R${amount.toLocaleString("en-ZA")}`;
+    const offer = `${intentLabel} · R${amount.toLocaleString("en-ZA")}`;
+    // The need comes from "Describe a need" when the offer started there; otherwise it describes the offer itself.
+    const need = offerFromMatch && problemBrief.trim().length >= 10
+      ? problemBrief.trim()
+      : `${intentLabel} offer for ${project.title}`;
     setPodRequest({ status: "loading", message: "" });
     if (supabase) {
       const { error } = await supabase.rpc("request_youth_pod", {
         p_org_type: orgType,
-        p_raw_brief: problemBrief,
+        p_raw_brief: need,
         p_prototype_id: project.id,
         p_offer: offer,
         p_message: message || null,
       });
       if (error) {
-        setPodRequest({ status: "error", message: error.message });
+        const text = /verify your organisation/i.test(error.message)
+          ? "Please verify your organisation before making an offer."
+          : /only an smme/i.test(error.message)
+          ? "Only an SMME/NGO account can make an offer."
+          : error.message;
+        setPodRequest({ status: "error", message: text });
         return;
       }
       await loadPods();
@@ -1996,7 +2030,7 @@ export default function GeekArchiveApp() {
           orgName: user.name,
           prototypeId: project.id,
           projectTitle: project.title,
-          need: problemBrief.trim(),
+          need,
           offer,
           offerMessage: message,
           intent: requestIntent,
@@ -2019,10 +2053,12 @@ export default function GeekArchiveApp() {
     }
     setPodRequest({
       status: "done",
-      message: `Offer sent for ${project.title}. The matched students will accept or decline it.`,
+      message: `Your offer for ${project.title} was submitted. The developer will accept or decline it.`,
     });
     setOfferAmount("");
     setPodMessage("");
+    setRequestIntent("");
+    setOfferProjectId(null);
     setOffersView("current");
     setActiveTab("pods");
   };
@@ -3492,7 +3528,7 @@ export default function GeekArchiveApp() {
                   ? "Review who joins: check university, GitHub, CIPC and NPO details before you approve. Accounts lists everyone, including people who haven't asked to be verified. Invite other admins under Team."
                   : isYouth
                   ? "Create your talent profile, show your best projects, and join a project pod."
-                  : "Describe your organization’s challenge, explore existing projects, and meet a pod built to help."}
+                  : "Describe your organization’s challenge, explore existing projects, and make an offer on the one that fits."}
               </p>
             </div>
             <div className="flex shrink-0 gap-3">
@@ -3604,7 +3640,7 @@ export default function GeekArchiveApp() {
                 <h2 className="text-lg font-bold">Describe what you need</h2>
               </div>
               <p className="text-xs text-[#6E5A4F]">
-                Share the challenge in your own words. Geek Archive checks the project archive and suggests a starting point and the talent needed.
+                Share the challenge in your own words. Geek Archive checks the project archive and suggests a project that fits.
               </p>
 
               <div>
@@ -3638,14 +3674,14 @@ export default function GeekArchiveApp() {
                 type="submit"
                 className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#3B2314] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#2C1A10]"
               >
-                <span>Find a project &amp; assemble a pod</span>
+                <span>Find a project</span>
                 <ArrowRight className="h-4 w-4" />
               </button>
             </form>
 
             <div className="space-y-4 rounded-2xl border border-[#E6DFD5] bg-white p-6 lg:col-span-6">
               <div className="flex items-center justify-between">
-                <h2 className="text-lg font-bold text-[#2C1A10]">Suggested project &amp; pod</h2>
+                <h2 className="text-lg font-bold text-[#2C1A10]">Suggested project</h2>
                 <span className="rounded-full bg-[#EEF4EE] px-3 py-1 text-xs font-semibold text-[#3F5D3F]">
                   Starting point
                 </span>
@@ -3673,18 +3709,13 @@ export default function GeekArchiveApp() {
                       {matchedResult.prototype.summary}
                     </p>
                   )}
-                  <div className="mt-3">
-                    <ProjectLinks project={matchedResult.prototype} compact />
-                  </div>
                   {matchedResult.prototype.description && (
-                    <details className="mt-3">
-                      <summary className="cursor-pointer text-xs font-semibold text-[#3F5D3F]">
-                        Read full description
-                      </summary>
-                      <p className="mt-2 text-sm leading-relaxed text-[#5C493E]">
+                    <div className="mt-3">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-[#5E7A5E]">Full description</p>
+                      <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-[#5C493E]">
                         {matchedResult.prototype.description}
                       </p>
-                    </details>
+                    </div>
                   )}
                   {matchedResult.prototype.completion == null &&
                     !matchedResult.prototype.description && (
@@ -3692,6 +3723,17 @@ export default function GeekArchiveApp() {
                       Project progress and more details have not been added yet.
                     </p>
                   )}
+                  <div className="mt-4 flex flex-wrap items-center gap-2">
+                    <ProjectLinks project={matchedResult.prototype} onOpen={() => setOpenProjectId(matchedResult.prototype.id)} />
+                    <button
+                      type="button"
+                      onClick={() => openOfferPage(matchedResult.prototype, true)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#163126] px-3.5 py-2 text-xs font-semibold text-[#C8DD9F] hover:bg-[#0F241B]"
+                    >
+                      <HandCoins className="h-3.5 w-3.5" />
+                      Make an offer
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <div className="rounded-xl border border-dashed border-[#C8D4C7] bg-[#FAF8F5] p-4">
@@ -3708,125 +3750,132 @@ export default function GeekArchiveApp() {
                   </button>
                 </div>
               )}
+            </div>
+          </div>
+        )}
 
-              <div className="space-y-2.5">
-                <p className="text-xs font-semibold uppercase tracking-wide text-[#3B2314]">
-                  3-Role Youth Pod
-                </p>
-                {matchedResult.pod.map((member) => (
-                  <div
-                    key={member.role}
-                    className="flex items-start justify-between gap-3 rounded-xl border border-[#E6DFD5] bg-[#FAF8F5] p-3"
-                  >
-                    <div>
-                      <p className="text-xs font-bold text-[#2C1A10]">{member.role}</p>
-                      <p className="text-xs text-[#5C493E]">{member.task}</p>
-                      {member.profile && (
-                        <div className="mt-2 space-y-1 text-[11px] text-[#6E5A4F]">
-                          <p>Skills: {member.profile.skills.join(", ")}</p>
-                          <div className="flex flex-wrap gap-x-3 gap-y-1">
-                            <button
-                              type="button"
-                              onClick={() => openStudentProfile(member.profile.userId)}
-                              className="inline-flex items-center gap-1 font-semibold text-[#3F5D3F] hover:underline"
-                            >
-                              <UserRound className="h-3 w-3" />
-                              View profile
-                            </button>
-                            {safeLink(member.profile.portfolio) && (
-                              <a
-                                href={safeLink(member.profile.portfolio)}
-                                target="_blank"
-                                rel="noreferrer noopener"
-                                className="inline-flex items-center gap-1 font-semibold text-[#3F5D3F] hover:underline"
-                              >
-                                <Link2 className="h-3 w-3" />
-                                Portfolio
-                              </a>
-                            )}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                    <span className="shrink-0 rounded-md border border-[#E6DFD5] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#3B2314]">
-                      {member.assignee.startsWith("No profile")
-                        ? "No candidate yet"
-                        : member.assignee}
-                    </span>
-                  </div>
-                ))}
+        {activeTab === "offer" && !isYouth && (() => {
+          const project = prototypes.find((p) => p.id === offerProjectId);
+          if (!project) {
+            return (
+              <section className="rounded-2xl border border-dashed border-[#C8D4C7] bg-white/70 p-8 text-center">
+                <p className="font-semibold text-[#2C1A10]">Choose a project first</p>
+                <p className="mt-1 text-sm text-[#6E5A4F]">Pick a project in Discover projects or Describe a need, then press Make an offer.</p>
+                <button type="button" onClick={() => setActiveTab("archive")} className="mt-3 text-xs font-semibold text-[#3F5D3F] hover:underline">
+                  Discover projects
+                </button>
+              </section>
+            );
+          }
+          const amountHints = { buy: [5000, 10000, 25000], invest: [10000, 25000, 50000, 100000], collaborate: [1000, 2500, 5000, 15000] }[requestIntent] || [1000, 5000, 10000, 25000];
+          return (
+            <section className="mx-auto max-w-2xl space-y-4" aria-labelledby="make-offer-heading">
+              <button
+                type="button"
+                onClick={() => setActiveTab(offerFromMatch ? "match" : "archive")}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#3F5D3F] hover:underline"
+              >
+                ← Back to {offerFromMatch ? "Describe a need" : "Discover projects"}
+              </button>
+              <div className="rounded-2xl border border-[#E6DFD5] bg-white p-6">
+                <p className="text-xs font-semibold uppercase tracking-wide text-[#5E7A5E]">Make an offer</p>
+                <h2 id="make-offer-heading" className="mt-1 text-lg font-bold text-[#2C1A10]">{project.title}</h2>
+                {project.summary && <p className="mt-1 text-sm text-[#5C493E]">{project.summary}</p>}
+                {project.ownerRole === "Youth Pod Talent" && project.ownerName && (
+                  <p className="mt-1 text-xs text-[#6E5A4F]">By <span className="font-semibold">{project.ownerName}</span> (student / developer)</p>
+                )}
+                <div className="mt-3">
+                  <ProjectLinks project={project} compact onOpen={() => setOpenProjectId(project.id)} />
+                </div>
               </div>
-              {matchedResult.prototype && (
-                <div className="rounded-xl border border-[#C8DD9F] bg-[#F4F9EC] p-4">
-                  <p className="text-sm font-semibold text-[#163126]">Ready to start?</p>
-                  <p className="mt-0.5 text-xs text-[#3E4F46]">
-                    Tell the developer whether you want to buy, invest or collaborate. The built-in matcher uses that
-                    intent with your need to rank solutions that fit your situation. They see your request and can accept
-                    or reject it in their developer portal.
-                  </p>
-                  {isVerified ? (
-                    <>
-                    <div className="mt-3 rounded-xl border border-[#C8D4C7] bg-white p-3.5">
-                      <p className="text-[11px] font-bold uppercase tracking-wide text-[#5E7A5E]">Step 1 · How would you like to work with the developer?</p>
-                      <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
-                        {[
-                          ["buy", "Buy a solution", "Adopt or commission the project"],
-                          ["invest", "Invest", "Fund growth or a pilot"],
-                          ["collaborate", "Collaborate", "Co-build, pilot or partner"],
-                        ].map(([value, label, hint]) => (
-                          <label key={value} className={`cursor-pointer rounded-xl border p-3 ${requestIntent === value ? "border-[#5E7A5E] bg-[#F4F9EC]" : "border-[#E6DFD5] bg-[#FAF8F5]"}`}>
-                            <input type="radio" name="request-intent" value={value} checked={requestIntent === value} onChange={() => setRequestIntent(value)} className="sr-only" />
-                            <span className="block text-xs font-bold text-[#163126]">{label}</span>
-                            <span className="mt-1 block text-[11px] text-[#6E5A4F]">{hint}</span>
-                          </label>
-                        ))}
-                      </div>
-                      <p className="mt-2 text-[11px] text-[#6E5A4F]">This is a screening aid, not a guarantee that a project is suitable or investable.</p>
-                    </div>
-                    <div className="mt-3 rounded-xl border border-[#C8D4C7] bg-white p-3.5">
-                      <label htmlFor="pod-amount" className="block text-[11px] font-bold uppercase tracking-wide text-[#5E7A5E]">Step 2 · Recommended amount (ZAR)</label>
-                      <input id="pod-amount" type="number" min="0" step="500" list="pod-amount-recommendations" required value={offerAmount} onChange={(e) => setOfferAmount(e.target.value)} placeholder={requestIntent === "invest" ? "e.g. 25000" : requestIntent === "buy" ? "e.g. 10000" : "e.g. 5000"} className="mt-2 w-full rounded-xl border border-[#C8D4C7] bg-[#FAF8F5] px-3.5 py-2 text-sm" />
-                      <datalist id="pod-amount-recommendations">
-                        {(requestIntent === "invest" ? [10000, 25000, 50000, 100000] : requestIntent === "buy" ? [2500, 5000, 10000, 25000] : [0, 2500, 5000, 15000]).map((amount) => <option key={amount} value={amount}>R{amount.toLocaleString("en-ZA")}</option>)}
-                      </datalist>
-                      <p className="mt-1 text-[11px] text-[#6E5A4F]">Suggested starting points: {requestIntent === "invest" ? "R10,000 · R25,000 · R50,000 · R100,000" : requestIntent === "buy" ? "R2,500 · R5,000 · R10,000 · R25,000" : "R0 · R2,500 · R5,000 · R15,000"}. You can enter another amount.</p>
-                    </div>
-                    <label htmlFor="pod-message" className="mt-3 block text-xs font-semibold text-[#163126]">
-                      Step 3 · Short message <span className="font-normal text-[#8A2C1E]">(required)</span>
+
+              {!isVerified ? (
+                <div className="rounded-2xl border border-[#E8D9A8] bg-[#FBF6E6] p-5 text-sm text-[#6B5420]">
+                  {verificationKnown ? "Verify your organisation to make offers." : "Checking your verification…"}
+                </div>
+              ) : (
+                <form onSubmit={handleRequestPod} noValidate className="space-y-4 rounded-2xl border border-[#E6DFD5] bg-white p-6">
+                  <h3 className="text-base font-bold text-[#2C1A10]">What&apos;s your offer?</h3>
+                  <div>
+                    <label htmlFor="offer-type" className="block text-xs font-semibold text-[#3B2314]">Type of offer</label>
+                    <select
+                      id="offer-type"
+                      required
+                      value={requestIntent}
+                      onChange={(e) => setRequestIntent(e.target.value)}
+                      className="mt-1 w-full rounded-xl border border-[#D8CFC4] bg-[#FAF8F5] px-3.5 py-2 text-sm"
+                    >
+                      <option value="" disabled>Choose an option</option>
+                      <option value="buy">Buy</option>
+                      <option value="invest">Invest</option>
+                      <option value="collaborate">Collaborate</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="offer-amount" className="block text-xs font-semibold text-[#3B2314]">
+                      Amount <span className="font-normal text-[#6E5A4F]">(ZAR)</span>
                     </label>
+                    <div className="mt-1 flex items-center rounded-xl border border-[#D8CFC4] bg-[#FAF8F5] focus-within:ring-2 focus-within:ring-[#C8DD9F]">
+                      <span className="pl-3.5 text-sm font-semibold text-[#3B2314]">R</span>
+                      <input
+                        id="offer-amount"
+                        type="number"
+                        inputMode="numeric"
+                        min={MIN_OFFER_ZAR}
+                        step="100"
+                        required
+                        value={offerAmount}
+                        onChange={(e) => setOfferAmount(e.target.value)}
+                        placeholder={String(MIN_OFFER_ZAR)}
+                        className="w-full rounded-xl bg-transparent px-2 py-2 text-sm focus:outline-none"
+                      />
+                      <span className="pr-3.5 text-xs font-semibold text-[#6E5A4F]">ZAR</span>
+                    </div>
+                    <p className="mt-1 text-[11px] text-[#6E5A4F]">Minimum R{MIN_OFFER_ZAR.toLocaleString("en-ZA")}.</p>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {amountHints.map((value) => (
+                        <button
+                          key={value}
+                          type="button"
+                          onClick={() => setOfferAmount(String(value))}
+                          className="rounded-lg border border-[#D8CFC4] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#3B2314] hover:bg-[#FAF8F5]"
+                        >
+                          R{value.toLocaleString("en-ZA")}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <label htmlFor="offer-message" className="block text-xs font-semibold text-[#3B2314]">Short message</label>
                     <textarea
-                      id="pod-message"
-                      rows={2}
+                      id="offer-message"
+                      rows={3}
                       maxLength={600}
                       required
                       value={podMessage}
                       onChange={(e) => setPodMessage(e.target.value)}
-                      placeholder="Tell the developer who you are, what you need, and what you would like to do next."
-                      className="mt-1 w-full rounded-xl border border-[#C8D4C7] bg-white px-3.5 py-2 text-sm"
+                      placeholder="Explain your offer to the developer: who you are, what you need and what happens next."
+                      className="mt-1 w-full rounded-xl border border-[#D8CFC4] bg-[#FAF8F5] px-3.5 py-2 text-sm"
                     />
-                    <button
-                      type="button"
-                      onClick={handleRequestPod}
-                      disabled={podRequest.status === "loading"}
-                      className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[#163126] px-4 py-2 text-sm font-semibold text-[#C8DD9F] disabled:opacity-70"
-                    >
-                      <Users className="h-4 w-4" />
-                      {podRequest.status === "loading" ? "Submitting…" : "Submit request"}
-                    </button>
-                    </>
-                  ) : !verificationKnown ? (
-                    <p role="status" className="mt-2 text-xs text-[#3E4F46]">Checking your verification…</p>
-                  ) : (
-                    <p className="mt-2 text-xs font-semibold text-[#6B5320]">Verify your organisation to request pods.</p>
-                  )}
+                  </div>
                   {podRequest.status === "error" && (
-                    <p role="alert" className="mt-2 text-xs text-[#8A2C1E]">{podRequest.message}</p>
+                    <p role="alert" className="rounded-lg border border-[#E7C3BC] bg-[#FBEDEA] px-3 py-2 text-xs text-[#8A2C1E]">{podRequest.message}</p>
                   )}
-                </div>
+                  <button
+                    type="submit"
+                    disabled={podRequest.status === "loading"}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#163126] px-4 py-2.5 text-sm font-semibold text-[#C8DD9F] disabled:opacity-70"
+                  >
+                    {podRequest.status === "loading" ? "Submitting…" : "Submit"}
+                  </button>
+                  <p className="text-[11px] text-[#6E5A4F]">
+                    The developer sees your offer and message and can accept or decline it. You can follow it in View my offers.
+                  </p>
+                </form>
               )}
-            </div>
-          </div>
-        )}
+            </section>
+          );
+        })()}
 
         {activeTab === "messages" && isYouth && (
           <section className="space-y-4">
@@ -4257,8 +4306,50 @@ export default function GeekArchiveApp() {
                       </span>
                     ))}
                   </div>
-                  <div className="mt-3">
-                    <ProjectLinks project={proto} compact onOpen={() => setOpenProjectId(proto.id)} />
+                  <div className="mt-4 flex flex-wrap gap-2 border-t border-[#EFEAE4] pt-3">
+                    {!isAdmin && <button
+                      type="button"
+                      onClick={() => openOfferPage(proto)}
+                      aria-label={`Make an offer on ${proto.title}`}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#163126] px-3.5 py-2 text-xs font-semibold text-[#C8DD9F] hover:bg-[#0F241B]"
+                    >
+                      <HandCoins className="h-3.5 w-3.5" />
+                      Make an offer
+                    </button>}
+                    {(() => {
+                      const liveLink = !parseGitHubRepo(proto.repo) && safeLink(proto.repo);
+                      const cls = "inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold";
+                      if (liveLink) {
+                        return (
+                          <a href={liveLink} target="_blank" rel="noreferrer noopener" aria-label={`Open the live demo of ${proto.title}`} className={`${cls} bg-[#C8DD9F] text-[#163126] hover:bg-[#B9D28A]`}>
+                            <ExternalLink className="h-3.5 w-3.5" />
+                            Live demo
+                          </a>
+                        );
+                      }
+                      return hasDemoVideo(proto) ? (
+                        <button type="button" onClick={() => setOpenProjectId(proto.id)} aria-label={`Open the live demo of ${proto.title}`} className={`${cls} bg-[#C8DD9F] text-[#163126] hover:bg-[#B9D28A]`}>
+                          <PlayCircle className="h-3.5 w-3.5" />
+                          Live demo
+                        </button>
+                      ) : (
+                        <span className={`${cls} cursor-not-allowed border border-[#E6DFD5] bg-[#FAF8F5] text-[#8A786D]`} title="This project has no demo yet">
+                          <PlayCircle className="h-3.5 w-3.5" />
+                          Live demo (not added yet)
+                        </span>
+                      );
+                    })()}
+                    {parseGitHubRepo(proto.repo) && (
+                      <a
+                        href={parseGitHubRepo(proto.repo).url}
+                        target="_blank"
+                        rel="noreferrer noopener"
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#D8CFC4] bg-white px-3.5 py-2 text-xs font-semibold text-[#163126] hover:bg-[#FAF8F5]"
+                      >
+                        <Github className="h-3.5 w-3.5" />
+                        GitHub repo
+                      </a>
+                    )}
                   </div>
                   {proto.missing.length > 0 && (
                     <p className="mt-3 text-xs text-[#5C493E]">
@@ -4705,6 +4796,14 @@ export default function GeekArchiveApp() {
                           <span className="font-semibold">Your offer:</span> {pod.offer}
                         </p>
                       )}
+                      {pod.offerMessage && (
+                        <p className="mt-1 text-xs text-[#3B2314]">
+                          <span className="font-semibold">Your message:</span> “{pod.offerMessage}”
+                        </p>
+                      )}
+                      {pod.createdAt && (
+                        <p className="mt-1 text-[11px] text-[#8A786D]">Sent {new Date(pod.createdAt).toLocaleDateString("en-ZA")}</p>
+                      )}
                       <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-[#EFEAE4]">
                         <div className="h-full rounded-full bg-[#5E7A5E] transition-all" style={{ width: `${pod.progress}%` }} />
                       </div>
@@ -4773,6 +4872,17 @@ export default function GeekArchiveApp() {
           ownerLine={ownerLineFor(openProject)}
           actions={
             <>
+              {!isYouth && !isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => openOfferPage(openProject)}
+                  aria-label={`Make an offer on ${openProject.title}`}
+                  className="inline-flex items-center gap-2 rounded-lg bg-[#C8DD9F] px-4 py-2.5 text-sm font-bold text-[#163126] hover:bg-[#B9D28A]"
+                >
+                  <HandCoins className="h-4 w-4" />
+                  Make an offer
+                </button>
+              )}
               {!isYouth && openProject.ownerRole === "Youth Pod Talent" && (
                 contactStatusFor(openProject) || (
                   contactFormProjectId !== openProject.id && (
