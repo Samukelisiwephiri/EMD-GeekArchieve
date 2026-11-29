@@ -1172,7 +1172,10 @@ export default function GeekArchiveApp() {
           .join(" ")
           .toLowerCase();
         const relevance = searchTerms.reduce((total, term) => total + (searchable.includes(term) ? 1 : 0), 0);
-        const intentRelevance = intentTerms.reduce((total, term) => total + (searchable.includes(term) ? 1 : 0), 0);
+        // Intent only breaks ties between projects that already fit the brief; on its own it never makes a match.
+        const intentRelevance = relevance > 0
+          ? intentTerms.reduce((total, term) => total + (new RegExp(`\\b${term}`).test(searchable) ? 0.25 : 0), 0)
+          : 0;
         // Real, verified student work that fits the brief comes before the built-in examples.
         const isStudentWork = project.ownerRole === "Youth Pod Talent" && !project.illustrative;
         return { project, score: relevance + intentRelevance + (isStudentWork && relevance >= 2 ? 2 : 0) };
