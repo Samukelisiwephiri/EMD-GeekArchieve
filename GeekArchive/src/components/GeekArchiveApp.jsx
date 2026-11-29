@@ -100,11 +100,18 @@ const ROLE_LABELS = { youth: "Youth Pod Talent", organization: "SMME / NGO", adm
 // database (supabase/schema.sql, by slug). The database can't store these paths: its
 // demo_video_path column only holds uploads ("<owner id>/<file>").
 const BUILT_IN_DEMO_VIDEOS = {
+  "imbewu-learn": "/imbewu-learn-preview.mp4",
   "reka-loka": "/reka-local-preview.mp4",
   "hlokomela-ai": "/hlokomela-ai-preview.mp4",
   "inkanini-rs485": "/inkanini-rs485-preview.mp4",
   "example-kasi-ledger": "/kasi-ledger-preview.mp4",
+  "example-safe-bank": "/safe-bank-preview.mp4",
+  "example-fraud-lens": "/fraud-lens-preview.mp4",
 };
+
+// These built-in placeholders were replaced by SafeBank and FraudLens. Keep old
+// Supabase rows from reappearing after the archive seed has been updated.
+const LEGACY_PROJECT_TITLES = new Set(["ubuntuaid", "mzansifleet"]);
 
 const fromPrototypeRow = (row) => ({
   id: row.id,
@@ -229,6 +236,7 @@ const INITIAL_PROTOTYPES = [
       "Imbewu Learn is an AI-powered educational platform designed to preserve indigenous and generational knowledge and make it accessible to younger generations. The platform enables knowledge holders to digitally contribute cultural knowledge, while Imbewu Ask allows users to ask questions about traditions, languages, cultural practices and everyday indigenous knowledge. The platform aims to provide culturally relevant responses based on the user's cultural background and context. By combining AI with community-driven knowledge preservation, Imbewu Learn creates an interactive bridge between generations and helps ensure valuable African knowledge is not lost. Its vision is to grow from South Africa to a broader African platform for preserving, discovering and learning from indigenous knowledge.",
     repo: "",
     stack: ["AI"],
+    demoVideoPath: "/imbewu-learn-preview.mp4",
     completion: null,
     missing: [],
     estimatedValue: null,
@@ -626,6 +634,7 @@ export default function GeekArchiveApp() {
   const [podMessage, setPodMessage] = useState("");
   const [newRepoCategory, setNewRepoCategory] = useState("");
   const [newRepoDescription, setNewRepoDescription] = useState("");
+  const [newRepoBusinessValue, setNewRepoBusinessValue] = useState("");
   const [newRepoStack, setNewRepoStack] = useState("");
   const [auditNote, setAuditNote] = useState("");
 
@@ -746,7 +755,11 @@ export default function GeekArchiveApp() {
         if (error) {
           setProjectsLoadError(`Could not load projects: ${error.message}`);
         } else {
-          setPrototypes((data || []).map(fromPrototypeRow));
+          setPrototypes(
+            (data || [])
+              .map(fromPrototypeRow)
+              .filter((project) => !LEGACY_PROJECT_TITLES.has(project.title.trim().toLowerCase()))
+          );
         }
         setProjectsLoading(false);
       });
@@ -1220,7 +1233,10 @@ export default function GeekArchiveApp() {
       id: `proto-${Date.now()}`,
       title: newRepoTitle.trim(),
       summary: newRepoDescription.trim().split(/[.!?]/)[0] || "",
-      description: newRepoDescription.trim(),
+      description: [
+        newRepoDescription.trim(),
+        newRepoBusinessValue.trim() ? `Business value proposition: ${newRepoBusinessValue.trim()}` : "",
+      ].filter(Boolean).join("\n\n"),
       repo: parseGitHubRepo(newRepoUrl)?.url || newRepoUrl.trim(),
       demoVideo: newRepoVideo.trim(),
       demoVideoPath: newRepoVideoPath,
@@ -1462,6 +1478,7 @@ export default function GeekArchiveApp() {
     setNewRepoVideoPath("");
     setNewRepoCategory("");
     setNewRepoDescription("");
+    setNewRepoBusinessValue("");
     setNewRepoStack("");
     setAuditNote("");
     setEditingProjectId(null);
@@ -1485,7 +1502,9 @@ export default function GeekArchiveApp() {
     setNewRepoVideo(project.demoVideo || "");
     setNewRepoVideoPath(project.demoVideoPath || "");
     setNewRepoCategory(project.category || "");
-    setNewRepoDescription(project.description || "");
+    const savedDescription = project.description || "";
+    setNewRepoDescription(savedDescription.replace(/\n\nBusiness value proposition:\s*[\s\S]*$/i, ""));
+    setNewRepoBusinessValue(savedDescription.match(/Business value proposition:\s*([\s\S]*)$/i)?.[1]?.trim() || "");
     setNewRepoStack((project.stack || []).join(", "));
     setAuditNote(project.domain || "");
     document.getElementById("project-form")?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -2672,7 +2691,7 @@ export default function GeekArchiveApp() {
           className="w-full rounded-xl border border-[#D8CFC4] bg-[#FAF8F5] px-3.5 py-2 text-sm"
         />
         <p className="mt-1 text-[11px] text-[#8A786D]">
-          SMMEs can open it, and Geek Archive's AI reads it to explain your project to them.
+          SMMEs can open it, and Geek Archive's AI reads public repository details to explain your project. GitHub links are optional and are not a security, ownership or quality certification.
         </p>
       </div>
       <div>
@@ -2776,6 +2795,20 @@ export default function GeekArchiveApp() {
         />
       </div>
       <div>
+        <label htmlFor="project-business-value" className="block text-xs font-semibold text-[#3B2314] mb-1">
+          Business value proposition
+        </label>
+        <textarea
+          id="project-business-value"
+          rows={3}
+          value={newRepoBusinessValue}
+          onChange={(e) => setNewRepoBusinessValue(e.target.value)}
+          placeholder="Who benefits, what problem does it solve, and why would someone adopt it?"
+          className="w-full rounded-xl border border-[#D8CFC4] bg-[#FAF8F5] p-3.5 text-sm"
+        />
+        <p className="mt-1 text-[11px] text-[#8A786D]">The AI can assess this for market signals, but it cannot guarantee demand, revenue or readiness.</p>
+      </div>
+      <div>
         <label className="block text-xs font-semibold text-[#3B2314] mb-1">Tech Stack</label>
         <input
           type="text"
@@ -2829,8 +2862,9 @@ export default function GeekArchiveApp() {
 
         <header className="relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between px-6 py-5">
           <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#C8DD9F] text-[#163126] shadow-[0_8px_30px_rgba(200,221,159,0.16)]">
-              <span className="text-sm font-black tracking-tight">GA</span>
+            <div className="flex h-11 w-11 items-center justify-center overflow-hidden rounded-full bg-[#F7F5ED] shadow-[0_8px_30px_rgba(200,221,159,0.16)]">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/brand-logo-mark.png" alt="" className="h-full w-full object-cover" />
             </div>
             <div>
               <p className="text-base font-bold tracking-tight text-white">Geek Archive</p>
@@ -3139,7 +3173,7 @@ export default function GeekArchiveApp() {
           </button>
           <span>Move your cursor to interact with the pod network</span>
         </footer>
-        <Modal open={showNotice} onClose={() => setShowNotice(false)} title="Privacy notice" subtitle="How Geek Archive handles your information" size="lg">
+        <Modal open={showNotice} onClose={() => setShowNotice(false)} title="Legal & privacy safeguards" subtitle="How Geek Archive handles information and project decisions" size="lg">
           <PrivacyNotice />
         </Modal>
       </div>
@@ -3151,8 +3185,9 @@ export default function GeekArchiveApp() {
       <header className="sticky top-0 z-20 border-b border-[#DDE4D8] bg-[#F4F7F1]/95 backdrop-blur-xl">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:py-4">
           <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#163126] text-[#C8DD9F]">
-              <span className="text-xs font-black">GA</span>
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#F7F5ED]">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/brand-logo-mark.png" alt="" className="h-full w-full object-cover" />
             </div>
             <div className="min-w-0 leading-tight">
               <span className="block truncate text-lg font-bold tracking-tight text-[#163126]">Geek Archive</span>
@@ -4786,7 +4821,7 @@ export default function GeekArchiveApp() {
       )}
 
       {user && (
-        <Modal open={showPrivacy} onClose={() => setShowPrivacy(false)} title="Privacy & my data" subtitle="Your rights under POPIA" size="lg">
+        <Modal open={showPrivacy} onClose={() => setShowPrivacy(false)} title="Privacy & legal safeguards" subtitle="Your rights under POPIA and limits on project analysis" size="lg">
           <PrivacyCenter
             user={{ ...user, isYouth }}
             consentAt={consentAt}

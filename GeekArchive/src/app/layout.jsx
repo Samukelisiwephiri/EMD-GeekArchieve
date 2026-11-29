@@ -8,8 +8,8 @@ export const metadata = {
   description:
     "AI-Powered Prototype Archive & Multidisciplinary Pod Matchmaking Engine connecting unfinished prototypes and SMME/NGO challenges with youth pods.",
   icons: {
-    icon: "/geek-archive-logo.png",
-    apple: "/geek-archive-logo.png",
+    icon: "/brand-logo-mark.png",
+    apple: "/brand-logo-mark.png",
   },
 };
 

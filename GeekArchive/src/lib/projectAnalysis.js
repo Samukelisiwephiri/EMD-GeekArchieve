@@ -37,6 +37,23 @@ export const AnalysisSchema = z.object({
     .describe("Future tools/services that would keep the project reliable, secure and maintainable. 3-6 items."),
   risks: z.array(z.string()).describe("Risks a business should know about (e.g. POPIA, single developer, no tests). 2-5 items."),
   questionsToAsk: z.array(z.string()).describe("Questions the business should ask the student before committing. 3-5 items."),
+  verification: z.object({
+    rating: z.number().describe("Evidence-based verification rating from 0 to 100; do not present it as certification."),
+    label: z.string().describe("Short label such as 'Needs evidence', 'Promising prototype' or 'Strong evidence'."),
+    evidence: z.array(z.string()).describe("2-4 facts that support or limit the rating."),
+  }),
+  trlReadiness: z.object({
+    level: z.number().describe("Estimated technology readiness level from 1 to 9, based only on supplied evidence."),
+    label: z.string().describe("Plain-language TRL readiness label."),
+    nextGate: z.string().describe("The next practical proof or test needed to move forward."),
+  }),
+  marketplaceValue: z.object({
+    score: z.number().describe("Potential marketplace value from 0 to 100; not a valuation or guarantee."),
+    summary: z.string().describe("Plain-language explanation of who may pay and why."),
+    buyerSignals: z.array(z.string()).describe("2-4 signals that may support adoption or demand."),
+    constraints: z.array(z.string()).describe("2-4 commercial, legal, operational or evidence constraints."),
+  }),
+  guardrails: z.array(z.string()).describe("3-6 safety guardrails and conditions for using this analysis."),
 });
 
 const GITHUB_API = "https://api.github.com";
@@ -263,6 +280,31 @@ export function basicAnalysis(project, repo) {
       "Which parts are finished and which are still being built?",
       "Can you show the project running with real data?",
       "Who will maintain it after handover, and how?",
+    ],
+    verification: {
+      rating: repo?.available ? 55 : 25,
+      label: repo?.available ? "Some evidence available" : "Needs evidence",
+      evidence: [
+        repo?.available ? "A public GitHub repository was found." : "No public GitHub repository was linked.",
+        repo?.hasTests ? "A tests folder was detected." : "Automated tests were not detected.",
+        "This is an automatic scan, not a certification or security audit.",
+      ],
+    },
+    trlReadiness: {
+      level: Math.min(9, Math.max(1, 2 + maturity * 2)),
+      label: maturity >= 3 ? "Prototype evidence" : "Concept or early prototype",
+      nextGate: repo?.available ? "Demonstrate the main workflow with representative users and measured results." : "Link the source code and demonstrate the core workflow with representative users.",
+    },
+    marketplaceValue: {
+      score: Math.min(100, 20 + maturity * 12 + (project.domain ? 8 : 0)),
+      summary: "The project may create value if it solves a specific customer problem, but demand, pricing and willingness to pay still need validation.",
+      buyerSignals: ["A clearly described user or sector", "A working demo that can be tested", "A measurable problem or cost it can improve"],
+      constraints: ["No customer interviews or revenue evidence were reviewed", "A prototype score is not a business valuation", "Compliance, support and implementation costs may change the opportunity"],
+    },
+    guardrails: [
+      "Use this report for screening and questions, not as legal, financial, investment, credit or security advice.",
+      "The rating is based only on the submitted listing and public repository evidence; it is not a guarantee or certification.",
+      "A human should verify ownership, licenses, security, POPIA obligations and claims before signing an agreement.",
     ],
   };
 }

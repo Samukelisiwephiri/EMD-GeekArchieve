@@ -52,6 +52,15 @@ export function PrivacyNotice() {
         object to processing, and withdraw consent (by deleting your account). You may also complain to the
         Information Regulator (South Africa) at inforegulator.org.za.
       </p>
+      <h3 className={h}>Legal safeguards for project decisions</h3>
+      <p className={p}>
+        Project ratings, TRL estimates and marketplace analysis are decision-support only. They are not legal,
+        financial, investment, credit, cybersecurity or compliance advice, and they do not certify a project or
+        guarantee a return. Before sharing confidential information, signing an offer or deploying a project, both
+        parties should verify ownership, licences, security controls, POPIA responsibilities and any sector-specific
+        requirements with an appropriately qualified adviser. Geek Archive is a marketplace and introduction service,
+        not a bank, lender, employer or legal representative.
+      </p>
     </div>
   );
 }

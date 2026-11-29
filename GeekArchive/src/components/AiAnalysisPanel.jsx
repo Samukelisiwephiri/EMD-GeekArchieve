@@ -4,13 +4,17 @@ import React, { useState } from "react";
 import { apiFetch } from "../lib/apiClient";
 import {
   AlertTriangle,
+  BarChart3,
   CheckCircle2,
   Clock,
   Github,
+  Gauge,
   HelpCircle,
   Leaf,
   Loader2,
   RefreshCw,
+  ShieldAlert,
+  ShieldCheck,
   Sparkles,
   Wrench,
 } from "lucide-react";
@@ -114,6 +118,10 @@ export default function AiAnalysisPanel({ project }) {
 
   const { analysis: a, source, note, repo } = state.data;
   const pct = Math.min(100, Math.max(0, a.percentComplete));
+  const verification = a.verification || { rating: 0, label: "Not rated", evidence: [] };
+  const trl = a.trlReadiness || { level: 1, label: "Not enough evidence", nextGate: "Provide a working demo and repository evidence." };
+  const marketplace = a.marketplaceValue || { score: 0, summary: "Not enough evidence to assess marketplace value.", buyerSignals: [], constraints: [] };
+  const guardrails = a.guardrails || ["This report is a screening aid, not legal, financial, investment or security advice.", "A human must verify the project before relying on it."];
 
   return (
     <div className="space-y-3" aria-label="AI project analysis">
@@ -143,6 +151,35 @@ export default function AiAnalysisPanel({ project }) {
         </div>
         {note && <p className="mt-3 rounded-lg bg-white/10 px-3 py-2 text-[11px] text-[#F2E3BF]">{note}</p>}
       </div>
+
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+        <Section icon={ShieldCheck} title="Verification & rating">
+          <p className="text-2xl font-bold text-[#163126]">{Math.round(verification.rating)}/100</p>
+          <p className="text-xs font-semibold text-[#5E7A5E]">{verification.label}</p>
+          <ul className="mt-2 space-y-1 text-xs text-[#6E5A4F]">{(verification.evidence || []).map((item) => <li key={item}>• {item}</li>)}</ul>
+        </Section>
+        <Section icon={Gauge} title="TRL readiness">
+          <p className="text-2xl font-bold text-[#163126]">TRL {Math.min(9, Math.max(1, Math.round(trl.level)))}</p>
+          <p className="text-xs font-semibold text-[#5E7A5E]">{trl.label}</p>
+          <p className="mt-2 text-xs text-[#6E5A4F]"><strong>Next gate:</strong> {trl.nextGate}</p>
+        </Section>
+        <Section icon={BarChart3} title="Marketplace value">
+          <p className="text-2xl font-bold text-[#163126]">{Math.round(marketplace.score)}/100</p>
+          <p className="mt-1 text-xs text-[#6E5A4F]">{marketplace.summary}</p>
+        </Section>
+      </div>
+
+      <Section icon={ShieldAlert} title="Guardrails and conditions">
+        <ul className="grid grid-cols-1 gap-2 text-xs leading-relaxed text-[#5C493E] md:grid-cols-2">
+          {guardrails.map((item) => <li key={item} className="rounded-lg bg-[#FBF6E6] px-3 py-2">{item}</li>)}
+        </ul>
+        {(marketplace.buyerSignals?.length > 0 || marketplace.constraints?.length > 0) && (
+          <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
+            <div><p className="text-xs font-bold uppercase tracking-wide text-[#3F5D3F]">Buyer signals</p><ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-[#6E5A4F]">{marketplace.buyerSignals.map((item) => <li key={item}>{item}</li>)}</ul></div>
+            <div><p className="text-xs font-bold uppercase tracking-wide text-[#8A2C1E]">Constraints to check</p><ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-[#6E5A4F]">{marketplace.constraints.map((item) => <li key={item}>{item}</li>)}</ul></div>
+          </div>
+        )}
+      </Section>
 
       <Section icon={Clock} title="Time to complete">
         <p className="text-2xl font-bold text-[#163126]">
