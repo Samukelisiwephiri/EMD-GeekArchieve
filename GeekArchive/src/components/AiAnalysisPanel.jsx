@@ -171,12 +171,12 @@ export default function AiAnalysisPanel({ project }) {
 
       <Section icon={ShieldAlert} title="Guardrails and conditions">
         <ul className="grid grid-cols-1 gap-2 text-xs leading-relaxed text-[#5C493E] md:grid-cols-2">
-          {guardrails.map((item) => <li key={item} className="rounded-lg bg-[#FBF6E6] px-3 py-2">{item}</li>)}
+          {(guardrails || []).map((item) => <li key={item} className="rounded-lg bg-[#FBF6E6] px-3 py-2">{item}</li>)}
         </ul>
         {(marketplace.buyerSignals?.length > 0 || marketplace.constraints?.length > 0) && (
           <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
-            <div><p className="text-xs font-bold uppercase tracking-wide text-[#3F5D3F]">Buyer signals</p><ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-[#6E5A4F]">{marketplace.buyerSignals.map((item) => <li key={item}>{item}</li>)}</ul></div>
-            <div><p className="text-xs font-bold uppercase tracking-wide text-[#8A2C1E]">Constraints to check</p><ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-[#6E5A4F]">{marketplace.constraints.map((item) => <li key={item}>{item}</li>)}</ul></div>
+            <div><p className="text-xs font-bold uppercase tracking-wide text-[#3F5D3F]">Buyer signals</p><ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-[#6E5A4F]">{(marketplace.buyerSignals || []).map((item) => <li key={item}>{item}</li>)}</ul></div>
+            <div><p className="text-xs font-bold uppercase tracking-wide text-[#8A2C1E]">Constraints to check</p><ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-[#6E5A4F]">{(marketplace.constraints || []).map((item) => <li key={item}>{item}</li>)}</ul></div>
           </div>
         )}
       </Section>

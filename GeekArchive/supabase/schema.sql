@@ -247,30 +247,30 @@ values
     array['Low-data stock and credit flows', 'Custom product and category list', 'Shop handover and usage guide']
   ),
   (
-    'example-ubuntu-aid',
-    'UbuntuAid',
+    'example-fraud-lens',
+    'FraudLens',
     '{}',
-    'An illustrative grant and voucher hub for community organizations.',
-    'Illustrative example concept: a community platform for collecting grant applications, tracking voucher status, and preparing a simple impact summary for an NGO or community organization.',
-    '{}',
-    'NGO & Social Impact',
-    true,
-    62,
-    18500,
-    array['Organization-specific application fields', 'Grant and voucher status dashboard', 'Simple impact export']
+    'A cybersecurity prototype helping South African SMMEs identify invoice fraud, suspicious supplier banking changes, and social engineering indicators.',
+    'FraudLens is a cybersecurity-focused hackathon prototype designed to help South African small, medium and micro enterprises (SMMEs) identify potential invoice fraud, suspicious supplier banking changes, and social engineering indicators. Developed during the HackSecure Innovation Challenge 2026, FraudLens explores how accessible digital tools can help small businesses make safer payment decisions without requiring advanced cybersecurity knowledge. The solution focuses on affordability, usability, and practical fraud prevention for businesses with limited security resources. Project status: Completed hackathon demonstration prototype. FraudLens is not a production-ready financial security service.',
+    array['Cybersecurity', 'Invoice fraud', 'SMME safety'],
+    'Cybersecurity & SMME Safety',
+    false,
+    null,
+    null,
+    '{}'
   ),
   (
-    'example-mzansi-fleet',
-    'MzansiFleet',
+    'example-safe-bank',
+    'SafeBank',
     '{}',
-    'An illustrative trip and route log for a local taxi or delivery operator.',
-    'Illustrative example concept: a simple operations tool for logging routes and trips, tracking fuel costs, and helping a small taxi or delivery team review its daily activity.',
-    '{}',
-    'Logistics & Mobility',
-    true,
-    55,
-    21000,
-    array['Driver-friendly route and trip log', 'Fuel and trip-cost summary', 'Team handover checklist']
+    'A fintech prototype helping South Africans budget, save, learn, and make safer financial decisions.',
+    'SafeBank is a fintech prototype developed by Team Finovators for the FNB App of the Year challenge. The project explores how digital technology can make financial management more accessible, understandable, and secure for South Africans. SafeBank brings together budgeting, savings, financial education, and scam awareness in a single user-friendly experience. Our vision is to help users not only manage their money, but also develop the knowledge and confidence to make safer financial decisions. Project status: Hackathon prototype. SafeBank is not a licensed banking platform and does not provide real banking services.',
+    array['Budgeting', 'Financial education', 'Scam awareness'],
+    'Fintech & Financial Inclusion',
+    false,
+    null,
+    null,
+    '{}'
   )
 on conflict (slug) do update set
   title = excluded.title,
@@ -284,6 +284,11 @@ on conflict (slug) do update set
   suggested_price = excluded.suggested_price,
   included_tailoring = excluded.included_tailoring,
   active = true;
+
+-- Placeholders replaced by FraudLens and SafeBank: keep the rows (pods may point at them)
+-- but stop showing them.
+update public.prototypes set active = false
+ where slug in ('example-ubuntu-aid', 'example-mzansi-fleet');
 
 -- Never NULL: signed-out callers (and accounts without a profile) get 'none'. A NULL here
 -- made checks like "if role <> 'admin' then raise" pass silently (NULL <> 'admin' is
